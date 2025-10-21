@@ -133,7 +133,6 @@ def login_to_icegate(driver, wait, username, password, child_window):
         time.sleep(5)
         print("🔑 Login complete. Waiting for dashboard stability...")
 
-        # Explicit wait for the dashboard to load (e.g., waiting for the ledger card)
         WebDriverWait(driver, 30).until(
             EC.visibility_of_element_located((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
         )
@@ -170,7 +169,7 @@ def extract_scrip_data(driver, wait):
             (By.XPATH, "//*[contains(text(),'Scrip Generation')]")
         ))
         scrip_gen_tab.click()
-        time.sleep(5)  # Wait for table content to start loading
+        time.sleep(3)
     except Exception as e:
         print(f"❌ Failed to click 'Scrip Generation' tab. Error: {e}")
         return [], "SCHEME_CLICK_FAILED"
@@ -286,11 +285,11 @@ def extract_scrip_data(driver, wait):
             if next_button.is_enabled():
                 driver.execute_script("arguments[0].click();", next_button)
                 page_counter += 1
-                time.sleep(5)  # Wait for the new page data to load
+                time.sleep(3)
             else:
-                break  # Next button disabled, last page reached
+                break
         except Exception:
-            break  # Element not found or other issue, assume last page
+            break
 
     # 5. Return the unique records and scheme type
     seen_sb = set()
@@ -356,7 +355,7 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
         BUTTON_XPATH = f"//div[@class='row scheme-list']/div[{scheme_index}]//button[normalize-space()='View Complete Details']"
 
         try:
-            # Re-synchronize driver context and re-locate the button
+
             scheme_list_container = wait_for_schemes_page(driver, wait)
             complete_detail_btn = wait.until(EC.element_to_be_clickable((By.XPATH, BUTTON_XPATH)))
 
@@ -379,7 +378,7 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
             print(f"⚠️ No records found for scheme {scheme_type}.")
 
 
-        # C. FIXED TWO-STEP BACK NAVIGATION
+
         try:
             # 1. Back from Scrip Gen Table to Scheme Details Overview
             print("Navigating back once (to Scheme Detail Overview).")
@@ -415,7 +414,6 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
         "data": all_schemes_data
     }
 
-    # Print the payload to console in the exact requested format
     print("\n--- API Payload (Requested Format) ---")
     print(json.dumps(payload, indent=4))
     print("-" * 50)
@@ -448,9 +446,7 @@ if __name__ == "__main__":
     try:
         # Chrome Options setup for the initial run
         chrome_opts = Options()
-        # Add options here if needed, e.g., chrome_opts.add_argument("--incognito")
 
-        # Increase startup timeout for robustness
         service = Service(ChromeDriverManager().install(), options=chrome_opts, start_timeout=60)
         driver = webdriver.Chrome(service=service)
         driver.maximize_window()
