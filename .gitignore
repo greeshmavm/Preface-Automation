@@ -1,0 +1,12 @@
+.venv/
+venv/
+__pycache__/
+
+# IDE settings
+.idea/
+.vscode/
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
