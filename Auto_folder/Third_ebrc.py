@@ -1,8 +1,17 @@
+"""
+Third DGFT Automation - Refactored for WebSocket Desktop App
+
+CHANGES FROM ORIGINAL:
+1. ✅ Removed localStorage-based session fetch
+2. ✅ Updated function signature: run_third_ebrc_automation(data=None)
+3. ✅ Made backend URL configurable
+4. ✅ All automation logic remains UNCHANGED
+"""
 
 import time
 import json
 from datetime import datetime
-from collections import defaultdict  # Used for grouping DGFT data
+from collections import defaultdict
 
 import requests
 from PIL import Image, ImageFilter
@@ -17,54 +26,38 @@ from selenium.common.exceptions import TimeoutException, NoSuchElementException,
 from webdriver_manager.chrome import ChromeDriverManager
 import chromedriver_autoinstaller
 
-
 chromedriver_autoinstaller.install()
 
-def call_main():
-    from .launcher import main
-    main()
-# ---------- CONFIG ----------
+
+# ============================================================================
+# CONFIGURATION - Update these URLs to match your environment
+# ============================================================================
+BACKEND_URL = "http://192.168.1.33:8000"  # Your Django backend URL
+FRONTEND_URL = "http://192.168.1.14:3000"  # Your React frontend URL
+
 pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 expected_len = 6
-session_api = "http://192.168.1.33:8000/api/v1/reconciliation/shipping/bill/list/brc"
-submit_api = "http://192.168.1.33:8000/api/v1/reconciliation/dgft-details/update"  # DGFT Submission API URL
+
+API_SESSION_DATA = f"{BACKEND_URL}/api/v1/reconciliation/automation/session-data"
+API_SESSION_BRC = f"{BACKEND_URL}/api/v1/reconciliation/shipping/bill/list/brc"
+API_SUBMIT_DGFT = f"{BACKEND_URL}/api/v1/reconciliation/dgft-details/update"
 
 
-# ---------- STEP 1: Wait for Session Details ----------
-def wait_for_session_details(driver, timeout=600):
-    print("⏳ Waiting for user to start automation from parent tab...")
-    start = time.time()
-    while time.time() - start < timeout:
-        try:
-            session_id = driver.execute_script("return window.localStorage.getItem('session_id');")
-            process_type = driver.execute_script("return window.localStorage.getItem('process_type');")
-        except Exception as e:
-            print(f"[WARN] WebDriver script error: {e}")
-            time.sleep(2)
-            continue
-
-        if session_id and process_type:
-            print("\n✅ --- SESSION DATA FOUND ---")
-            print(f"Session ID   : {session_id}")
-            print(f"Process Type : {process_type}")
-            print("------------------------------\n")
-            return {"session_id": session_id, "process_type": process_type}
-
-        print("⌛ Still waiting for session data...")
-        time.sleep(2)
-
-    print("❌ Timeout waiting for session data.")
-    return None
+# ============================================================================
+# REMOVED: wait_for_session_details() function
+# REASON: Session data now comes from WebSocket trigger via function parameter
+# ============================================================================
 
 
 def fetch_credentials(session_data):
-    api_url = "http://192.168.1.33:8000/api/v1/reconciliation/automation/session-data"
+    """Fetch login credentials from backend API."""
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
 
     try:
-        response = requests.post(api_url, json=payload, timeout=10)
+        response = requests.post(API_SESSION_DATA, json=payload, timeout=10)
         response.raise_for_status()
         data = response.json()
+        
         if data.get("type") == "success":
             creds = data["data"]["credentials"]
             print("API Response OK. Credentials fetched.")
@@ -79,8 +72,8 @@ def fetch_credentials(session_data):
         return None
 
 
-# ---------- CAPTCHA CLEANING ----------
 def preprocess_captcha(img):
+    """Clean captcha image for OCR."""
     img = img.convert("L")
     img = img.point(lambda x: 0 if x < 140 else 255, "1")
     img = img.filter(ImageFilter.SHARPEN)
@@ -88,7 +81,6 @@ def preprocess_captcha(img):
     return img
 
 
-# ---------- STEP 3: LOGIN FUNCTION ----------
 def dgft_login(driver, wait, creds):
     """DGFT login with OCR captcha & credentials from API."""
     try:
@@ -101,6 +93,7 @@ def dgft_login(driver, wait, creds):
 
     username_field = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#username")))
     username_field.send_keys(creds["credentials"]["username"])
+    
     password_field = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#password")))
     password_field.send_keys(creds["credentials"]["password"])
 
@@ -164,13 +157,13 @@ def dgft_login(driver, wait, creds):
     return logged_in
 
 
-# ---------- STEP 2: Get Shipping Bill Details ----------
 def fetch_sb_details(session_data):
+    """Get Shipping Bill Details from API."""
     print("📡 Requesting SB details from API...")
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
 
     try:
-        response = requests.post(session_api, json=payload, timeout=10)
+        response = requests.post(API_SESSION_BRC, json=payload, timeout=10)
         response.raise_for_status()
         data = response.json()
 
@@ -186,29 +179,19 @@ def fetch_sb_details(session_data):
         return None
 
 
-# ---------- eBRC EXTRACTION FUNCTION (FIXED STALE ELEMENT) ----------
 def extract_ebrc_details(driver, wait):
-    """
-    Extracts data from the View eBRC table, handling stale element references
-    by ensuring rows are found within a stable container.
-    """
+    """Extract data from the View eBRC table."""
     ebrc_records = []
-
-    # XPath for the table container (this is less likely to become stale)
     table_container_xpath = "//div[@id='div_eBRCTable']"
 
     try:
-        # Step 1: Wait for the eBRC table container element to become visible
         print("⏳ Waiting for eBRC table to become visible...")
 
-        # Wait for the container to stabilize
         WebDriverWait(driver, 20).until(
             EC.visibility_of_element_located((By.XPATH, table_container_xpath))
         )
         print("✅ eBRC table container found.")
 
-        # Step 2: Collect ALL rows immediately after the table is visible
-        # This re-locates the elements, minimizing the chance of StaleElementReferenceException
         data_rows = WebDriverWait(driver, 10).until(
             EC.presence_of_all_elements_located((By.XPATH, f"{table_container_xpath}//tbody/tr"))
         )
@@ -219,7 +202,6 @@ def extract_ebrc_details(driver, wait):
             print("⚠️ No <tr> elements found in tbody. Assuming no records.")
             return []
 
-        # Step 3: Check for "No matching records found" message
         if len(data_rows) == 1:
             try:
                 data_rows[0].find_element(By.XPATH, ".//td[normalize-space()='No matching records found']")
@@ -230,7 +212,6 @@ def extract_ebrc_details(driver, wait):
 
         print(f"🔍 Extracting {len(data_rows)} data row(s)...")
 
-        # Step 4: Data Extraction Loop
         for row in data_rows:
             try:
                 cols = row.find_elements(By.TAG_NAME, "td")
@@ -278,6 +259,7 @@ def extract_ebrc_details(driver, wait):
 
 
 def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
+    """Process shipping bills for a date range."""
     start_date_api = date_range_data["start_date"]
     end_date_api = date_range_data["end_date"]
     sb_list = date_range_data["sb_no"]
@@ -294,9 +276,8 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
 
     print(f"\n--- PROCESSING DATE RANGE: {start_date} to {end_date} ---")
 
-    # 1. FILL DATE FIELDS
+    # Fill date fields
     try:
-        # Date fields are guaranteed to be clickable due to the retry loop in main()
         from_date = wait.until(EC.element_to_be_clickable((By.XPATH, "//input[@id='fromDateOfSelectedBil']")))
         to_date = wait.until(EC.element_to_be_clickable((By.XPATH, "//input[@id='toDateOfSelectedBil']")))
 
@@ -310,7 +291,7 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
         print(f"❌ Error while filling date fields for {start_date}: {e}")
         return
 
-    # 2. CLICK SEARCH
+    # Click search
     try:
         search_btn = wait.until(EC.element_to_be_clickable((By.XPATH, "//button[@id='repSearchBtn']")))
         time.sleep(1)
@@ -352,7 +333,7 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
         print(f"❌ Error while clicking search button: {e}")
         return
 
-    # 3. ITERATE THROUGH RESULTS
+    # Iterate through results
     for sb_no in sb_list:
         print(f"\n-> Checking for SB No: {sb_no}")
 
@@ -381,7 +362,6 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
             if not view_ebrc_clicked:
                 raise TimeoutException(f"Failed to locate and click 'View eBRC' for {sb_no}.")
 
-            # Scroll to content block for visibility
             second_child_div_xpath = "//div[@id='div_eBRCTable']/div[2]"
             try:
                 second_child_div = WebDriverWait(driver, 5).until(
@@ -393,12 +373,12 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
             except TimeoutException:
                 pass
 
-            # 4. Extract Data from the eBRC table
+            # Extract Data
             ebrc_records = extract_ebrc_details(driver, wait)
             all_dgft_records.extend(ebrc_records)
             print(f"   [INFO] Extracted {len(ebrc_records)} eBRC record(s) for SB {sb_no}.")
 
-            # 5. MODAL CLOSING LOGIC
+            # Close modal
             try:
                 modal_close_xpath = "//button[contains(@onclick, 'fn_close') or contains(text(), 'Close')] | //button[@class='close'] | //span[@aria-hidden='true' and text()='×']"
 
@@ -413,7 +393,6 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
             except Exception as close_e:
                 print(f"   [WARN] Error during modal close attempt: {close_e}")
 
-
         except TimeoutException:
             print(
                 f"\n   [SKIP-TIMEOUT] Shipping Bill link for {sb_no} not found or View eBRC link didn't appear in time.")
@@ -424,101 +403,42 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
 
     print(f"--- FINISHED PROCESSING DATE RANGE: {start_date} to {end_date} ---")
 
-    def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
-        print("\n🔍 Fetching IEC Number from DGFT portal...")
-
-        for attempt in range(1, max_retries + 1):
-            try:
-                print(f"--- Attempt {attempt}/{max_retries} ---")
-
-                # Step 1: Hover Services menu and click IEC Profile Management
-                services_menu = wait.until(
-                    EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']"))
-                )
-                services_menu.click()
-                print("Service option clicked")
-                time.sleep(1)  # wait for submenu
-
-                iec_submenu = wait.until(
-                    EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='IEC Profile Management']"))
-                )
-                iec_submenu.click()
-                print("IEC Profile management submenu clicked")
-                time.sleep(2)  # give time to load
-
-                print("Current URL:", driver.current_url)
-
-                # Step 2: Click IEC detail link
-                IEC_detail = wait.until(
-                    EC.element_to_be_clickable(
-                        (By.XPATH, "//div[@id='ContContent']//div[3]//div[1]//div[1]//a[1]")
-                    )
-                )
-                IEC_detail.click()
-                print("Navigated to IEC detail page... waiting for IEC number field...")
-
-                # Step 3: Try to fetch IEC number
-                iec_number_xpath = "//label[normalize-space()='IEC Number']/following-sibling::p"
-                iec_element = WebDriverWait(driver, 10).until(
-                    EC.presence_of_element_located((By.XPATH, iec_number_xpath))
-                )
-
-                iec_number = iec_element.text.strip()
-                if not iec_number:
-                    raise ValueError("IEC field found but empty")
-
-                print(f"✅ IEC Number: {iec_number}")
-                return iec_number
-
-            except Exception as e:
-                print(f"⚠️ Failed to fetch IEC number (Attempt {attempt}): {e}")
-
-                if attempt < max_retries:
-                    print("🔄 Refreshing page and retrying...")
-                    driver.refresh()
-                    time.sleep(3)
-                else:
-                    print("❌ All attempts failed to fetch IEC number.")
-                    print("Current URL:", driver.current_url)
-                    return None
 
 def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
+    """Fetch IEC Number from DGFT portal."""
     print("\n🔍 Fetching IEC Number from DGFT portal...")
 
     for attempt in range(1, max_retries + 1):
         try:
             print(f"--- Attempt {attempt}/{max_retries} ---")
 
-             # Step 1: Hover Services menu and click IEC Profile Management
             services_menu = wait.until(
-                    EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']"))
+                EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']"))
             )
             services_menu.click()
             print("Service option clicked")
-            time.sleep(1)  # wait for submenu
+            time.sleep(1)
 
             iec_submenu = wait.until(
-                    EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='IEC Profile Management']"))
+                EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='IEC Profile Management']"))
             )
             iec_submenu.click()
             print("IEC Profile management submenu clicked")
-            time.sleep(2)  # give time to load
+            time.sleep(2)
 
             print("Current URL:", driver.current_url)
 
-            # Step 2: Click IEC detail link
             IEC_detail = wait.until(
-                 EC.element_to_be_clickable(
-                        (By.XPATH, "//div[@id='ContContent']//div[3]//div[1]//div[1]//a[1]")
-            )
+                EC.element_to_be_clickable(
+                    (By.XPATH, "//div[@id='ContContent']//div[3]//div[1]//div[1]//a[1]")
+                )
             )
             IEC_detail.click()
             print("Navigated to IEC detail page... waiting for IEC number field...")
 
-            # Step 3: Try to fetch IEC number
             iec_number_xpath = "//label[normalize-space()='IEC Number']/following-sibling::p"
             iec_element = WebDriverWait(driver, 10).until(
-                    EC.presence_of_element_located((By.XPATH, iec_number_xpath))
+                EC.presence_of_element_located((By.XPATH, iec_number_xpath))
             )
 
             iec_number = iec_element.text.strip()
@@ -540,68 +460,22 @@ def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
                 print("Current URL:", driver.current_url)
                 return None
 
-    # def fetch_iec_number(driver, wait, current_handle=None):
-#     print("\n🔍 Fetching IEC Number from DGFT portal...")
-#     try:
-#         # Step 1: Hover Services menu and click IEC Profile Management
-#         services_menu = wait.until(EC.presence_of_element_located(
-#             (By.XPATH, "//a[normalize-space()='Services']")
-#         ))
-#         services_menu.click()
-#         print("Service option clicked")
-#         time.sleep(1)  # wait for submenu
-#
-#         iec_submenu = wait.until(EC.element_to_be_clickable(
-#             (By.XPATH, "//a[normalize-space()='IEC Profile Management']")
-#         ))
-#         iec_submenu.click()
-#         print("IEC Profile management submenu clicked")
-#         time.sleep(1)  # wait for page to load
-#         # driver.switch_to.window(driver.window_handles[-1])
-#         print("Current URL:", driver.current_url)
-#         driver.save_screenshot("submenu.png")
-#
-#         # Step 2: Click IEC detail link
-#         IEC_detail = wait.until(EC.element_to_be_clickable(
-#             (By.XPATH, "//div[@id='ContContent']//div[3]//div[1]//div[1]//a[1]")
-#         ))
-#         IEC_detail.click()
-#         print("Navigated to IEC detail page, current URL:", driver.current_url)
-#
-#         iec_number_xpath = "//label[normalize-space()='IEC Number']/following-sibling::p"
-#
-#         iec_element = wait.until(EC.presence_of_element_located((By.XPATH, iec_number_xpath)))
-#         iec_number = iec_element.text.strip()
-#         print(f"✅ IEC Number: {iec_number}")
-#         return iec_number
 
-    # except Exception as e:
-    #     print(f"❌ Failed to fetch IEC number: {e}")
-    #     print("Current URL:", driver.current_url)
-    #     return None
-
-
-
-# ---------- DGFT SUBMISSION FUNCTION (NESTED PAYLOAD) ----------
-def submit_dgft_data(session_data, dgft_records_list,iec_number):
-    """
-    Submits the final extracted DGFT data to the backend API, transforming the flat
-    list of records into the required nested format grouped by sb_no.
-    """
+def submit_dgft_data(session_data, dgft_records_list, iec_number):
+    """Submit the final extracted DGFT data to the backend API."""
     print("\n📦 Attempting to submit DGFT details...")
 
-    # 1. Clean up and structure individual BRC records
     cleaned_records = []
     for record in dgft_records_list:
         try:
-            # Convert date format: DD/MM/YYYY -> YYYY-MM-DD
             brc_date_formatted = datetime.strptime(record.get("brc_date", ""), "%d/%m/%Y").strftime("%Y-%m-%d")
         except:
             brc_date_formatted = record.get("brc_date") if record.get("brc_date") else None
+        
         scraped_value = record.get("fob") if record.get("fob") is not None else 0.0
+        
         cleaned_record = {
             "sb_no": record.get("sb_no") or None,
-            # "fob": record.get("fob") if record.get("fob") is not None else 0.0,
             "brc_no": record.get("brc_no") or None,
             "brc_date": brc_date_formatted,
             "brc_realised_value": scraped_value,
@@ -609,7 +483,7 @@ def submit_dgft_data(session_data, dgft_records_list,iec_number):
         }
         cleaned_records.append(cleaned_record)
 
-    # 2. GROUP THE RECORDS BY 'sb_no'
+    # Group by sb_no
     grouped_data = defaultdict(list)
     for record in cleaned_records:
         sb_no = record.get("sb_no")
@@ -633,19 +507,18 @@ def submit_dgft_data(session_data, dgft_records_list,iec_number):
     final_payload = {
         "session_id": session_data["session_id"],
         "process_type": session_data["process_type"],
-        "iec_code":iec_number,
+        "iec_code": iec_number,
         "dgft_records": final_dgft_records
     }
+    
     print("\n🧾 --- FINAL PAYLOAD ---")
     print(json.dumps(final_payload, indent=4))
     print("------------------------\n")
 
-    api_url = submit_api
-
     print(f"Submitting {len(final_dgft_records)} unique SB records to DGFT endpoint...")
 
     try:
-        response = requests.post(api_url, json=final_payload, timeout=15)
+        response = requests.post(API_SUBMIT_DGFT, json=final_payload, timeout=15)
         response.raise_for_status()
 
         print(f"Status Code: {response.status_code}")
@@ -665,23 +538,51 @@ def submit_dgft_data(session_data, dgft_records_list,iec_number):
         return 0
 
 
-
-if __name__ == "__main__":
+# ============================================================================
+# CHANGED: main() - Now accepts data parameter
+# ============================================================================
+def main(data=None):
+    """
+    Main automation logic.
+    
+    Args:
+        data (dict): Automation data from WebSocket
+        
+    CHANGES:
+    - ✅ Now accepts 'data' parameter from WebSocket
+    - ✅ Removed localStorage-based session fetch
+    - ✅ Added fallback for manual testing
+    """
     driver = None
     all_extracted_records = []
-    session_data = {}
 
     try:
+        # ========================================
+        # CHANGE: Get session data from parameter
+        # ========================================
+        if data:
+            print("✅ Received data from WebSocket trigger:")
+            print(json.dumps(data, indent=2))
+            
+            session_data = {
+                "session_id": data.get("session_id"),
+                "process_type": data.get("process_type")
+            }
+        else:
+            print("⚠️ No data provided. Running in manual test mode.")
+            session_id = input("Enter session ID: ")
+            process_type = input("Enter process type: ")
+            session_data = {
+                "session_id": session_id,
+                "process_type": process_type
+            }
+
         driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()))
         driver.maximize_window()
         wait = WebDriverWait(driver, 30)
-        driver.get("http://192.168.1.14:3000")
+        driver.get(FRONTEND_URL)
 
-        # Fetch session + credentials
-        session_data = wait_for_session_details(driver)
-        if not session_data:
-            raise Exception("Session data not found in localStorage")
-
+        # Fetch credentials
         creds = fetch_credentials(session_data)
         if not creds:
             raise Exception("Failed to fetch credentials")
@@ -691,21 +592,20 @@ if __name__ == "__main__":
         if dgft_login(driver, wait, creds):
             driver.switch_to.window(driver.window_handles[-1])
 
-            # -------- STEP 1: Fetch IEC Number first --------
+            # Fetch IEC Number
             iec_number = fetch_iec_number(driver, wait)
             if iec_number:
                 print(f"📄 IEC Number fetched successfully")
             else:
                 print("⚠️ IEC Number could not be fetched. Will continue without it.")
 
-            # Fetch SB details from API
+            # Fetch SB details
             sb_data = fetch_sb_details(session_data)
             if not sb_data or 'sb_no_list' not in sb_data:
                 raise Exception("Failed to fetch valid SB details (sb_no_list) from API")
 
-            # Navigation to View/Cancel eBRC
+            # Navigation
             try:
-                # Navigation steps...
                 services_menu = wait.until(
                     EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']")))
                 driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", services_menu)
@@ -727,9 +627,7 @@ if __name__ == "__main__":
                 print(f"[ERROR] Failed to open eBRC section: {e}")
                 raise
 
-            # ------------------------------------------------------------------
-            # --- FIX: SHIPPING BILL SELECTION WITH RETRY FOR DATE FIELDS ---
-            # ------------------------------------------------------------------
+            # Shipping Bill Selection with Retry
             max_retries = 3
             success = False
             date_fields_xpath = "//input[@id='fromDateOfSelectedBil'] | //input[@id='toDateOfSelectedBil']"
@@ -738,44 +636,38 @@ if __name__ == "__main__":
                 print(f"🔄 Attempting to select 'Shipping Bill' option (Attempt {attempt + 1}/{max_retries})...")
 
                 try:
-                    # 1. Wait for the SELECT element (dropdown)
                     sbfield = wait.until(EC.visibility_of_element_located((By.XPATH, "//select[@id='txt_selectBill']")))
                     sbfield.click()
 
-                    # 2. Wait for the option and click it
                     sb_dropdown_option = wait.until(
                         EC.element_to_be_clickable((By.XPATH, "//option[@id='shippingBill']")))
                     sb_dropdown_option.click()
 
                     print("✅ Selected 'Shipping Bill' option.")
 
-                    # 3. Use JS to explicitly trigger the 'change' event
                     driver.execute_script("arguments[0].dispatchEvent(new Event('change'));", sbfield)
                     print("[FIX] Fired 'change' event on the dropdown.")
 
-                    # 4. Check if the date fields loaded (CRITICAL CHECK)
-                    # Use a short wait time (e.g., 5 seconds) for the date fields to appear
                     WebDriverWait(driver, 5).until(
                         EC.element_to_be_clickable((By.XPATH, date_fields_xpath))
                     )
 
                     print("✅ Date fields successfully loaded and clickable.")
                     success = True
-                    break  # Exit the retry loop if successful
+                    break
 
                 except TimeoutException:
                     print("⚠️ Date fields did NOT appear after selection. Retrying...")
-                    time.sleep(1)  # Wait briefly before re-attempting selection
+                    time.sleep(1)
 
                 except Exception as e:
                     print(f"❌ Error during selection attempt {attempt + 1}: {e}. Retrying...")
-                    time.sleep(2)  # Wait a moment before next retry
+                    time.sleep(2)
 
             if not success:
                 raise Exception("❌ Failed to select Shipping Bill and load date fields after multiple retries.")
-            # ------------------------------------------------------------------
 
-            # Process all date ranges and SBs
+            # Process all date ranges
             for date_range in sb_data['sb_no_list']:
                 process_shipping_bills(driver, wait, date_range, all_extracted_records)
 
@@ -783,18 +675,20 @@ if __name__ == "__main__":
 
             # Final Submission
             if all_extracted_records:
-                submit_dgft_data(session_data, all_extracted_records,iec_number)
+                submit_dgft_data(session_data, all_extracted_records, iec_number)
             else:
                 print("⚠️ No eBRC records were extracted to submit.")
 
         else:
             print("🚫 Login failed or captcha not completed. Exiting automation.")
+            raise Exception("DGFT login failed")
 
     except Exception as e:
         import traceback
-
         print("[CRITICAL] Fatal Error:", e)
         traceback.print_exc()
+        raise
+
     finally:
         if driver:
             time.sleep(2)
@@ -802,8 +696,31 @@ if __name__ == "__main__":
             driver.quit()
             print("✅ Browser closed.")
 
-def run_third_ebrc_automation():
-    """Callable function for launcher."""
-    call_main()
+
+# ============================================================================
+# CHANGED: run_third_ebrc_automation() - Now accepts data parameter
+# ============================================================================
+def run_third_ebrc_automation(data=None):
+    """
+    Callable function for desktop app.
+    
+    Args:
+        data (dict): Automation data from WebSocket trigger
+        
+    CHANGES:
+    - ✅ Now accepts 'data' parameter
+    - ✅ Passes data to main()
+    """
+    print("=" * 60)
+    print("  🚀 THIRD DGFT AUTOMATION - STARTING")
+    print("=" * 60)
+    
+    main(data)
+    
+    print("=" * 60)
+    print("  ✅ THIRD DGFT AUTOMATION - COMPLETED")
+    print("=" * 60)
+
+
 if __name__ == "__main__":
     run_third_ebrc_automation()

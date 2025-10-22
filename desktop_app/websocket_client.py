@@ -1,0 +1,184 @@
+"""
+WebSocket Client - Handles WebSocket connection and automation triggers
+"""
+import asyncio
+import json
+import uuid
+import websockets
+from datetime import datetime
+from desktop_app.config import BACKEND_WS_URL, WS_AUTOMATION_ENDPOINT
+
+
+class WebSocketClient:
+    def __init__(self, auth_manager, ui_manager):
+        self.auth_manager = auth_manager
+        self.ui_manager = ui_manager
+        self.device_id = self.generate_device_id()
+        self.ws = None
+        self.is_connected = False
+        self.is_running = False
+    
+    def generate_device_id(self):
+        """Generate unique device ID"""
+        # You can use MAC address or just UUID
+        return f"desktop_{uuid.uuid4().hex[:12]}"
+    
+    async def connect(self):
+        """Connect to WebSocket server"""
+        # Ensure we have valid token
+        success, message = self.auth_manager.ensure_valid_token()
+        if not success:
+            self.ui_manager.update_status(f"❌ {message}", "error")
+            return False
+        
+        # Build WebSocket URL
+        ws_url = f"{BACKEND_WS_URL}{WS_AUTOMATION_ENDPOINT.format(device_id=self.device_id, token=self.auth_manager.access_token)}"
+        
+        self.ui_manager.update_status(f"🔌 Connecting to server...", "info")
+        
+        try:
+            self.ws = await websockets.connect(ws_url)
+            self.is_connected = True
+            self.ui_manager.update_status(f"✅ Connected as: {self.auth_manager.username}", "success")
+            return True
+            
+        except Exception as e:
+            self.is_connected = False
+            self.ui_manager.update_status(f"❌ Connection failed: {str(e)}", "error")
+            return False
+    
+    async def listen(self):
+        """Listen for messages from server"""
+        self.is_running = True
+        
+        while self.is_running:
+            try:
+                if not self.is_connected:
+                    # Try to reconnect
+                    await self.connect()
+                    if not self.is_connected:
+                        await asyncio.sleep(5)
+                        continue
+                
+                # Listen for messages
+                message = await self.ws.recv()
+                data = json.loads(message)
+                
+                await self.handle_message(data)
+                
+            except websockets.exceptions.ConnectionClosed:
+                self.is_connected = False
+                self.ui_manager.update_status("⚠️ Connection lost. Reconnecting...", "warning")
+                await asyncio.sleep(3)
+                
+            except Exception as e:
+                print(f"Error in listen loop: {e}")
+                await asyncio.sleep(1)
+    
+    async def handle_message(self, data):
+        """Handle incoming WebSocket messages"""
+        message_type = data.get('type')
+        
+        if message_type == 'connection_established':
+            print(f"✅ Connection established: {data}")
+            self.ui_manager.update_status(f"✅ Ready - Waiting for automation triggers", "success")
+        
+        elif message_type == 'automation_trigger':
+            print(f"🚀 Automation trigger received!")
+            automation_data = data.get('data', {})
+            await self.handle_automation_trigger(automation_data)
+        
+        elif message_type == 'ping':
+            # Respond to heartbeat
+            await self.send_pong()
+    
+    async def handle_automation_trigger(self, data):
+        """Handle automation trigger from backend"""
+        session_id = data.get('session_id')
+        process_type = data.get('process_type')
+        
+        self.ui_manager.update_status(
+            f"🚀 Starting automation\nSession: {session_id}\nType: {process_type}",
+            "info"
+        )
+        
+        # Send processing status
+        await self.send_status_update(session_id, 'processing')
+        
+        # Run automation in a separate thread to avoid blocking
+        asyncio.create_task(self.run_automation(data))
+    
+    async def run_automation(self, data):
+        """Run the automation based on process type"""
+        session_id = data.get('session_id')
+        process_type = data.get('process_type', '')
+        
+        try:
+            # Import automation functions
+            from Auto_folder.first_icegate import run_first_icegate_automation
+            from Auto_folder.second_icegate import run_second_icegate_automation
+            from Auto_folder.Third_ebrc import run_third_ebrc_automation
+            
+            # Run automation in executor (blocking operations)
+            loop = asyncio.get_event_loop()
+            print("process_type:",process_type)
+            if  process_type == 'session_generation' or process_type == 'SESSION_GENERATION':
+                self.ui_manager.update_status("▶ Running ICEGATE Step 1", "info")
+                await loop.run_in_executor(None, run_first_icegate_automation, data)
+                
+            elif process_type == 'SCRIP_GENERATION':
+                self.ui_manager.update_status("▶ Running ICEGATE Step 2", "info")
+                await loop.run_in_executor(None, run_second_icegate_automation, data)
+                
+            elif process_type == 'PROCESS_BRC':
+                self.ui_manager.update_status("▶ Running DGFT Automation", "info")
+                await loop.run_in_executor(None, run_third_ebrc_automation, data)
+            
+            else:
+                raise Exception(f"Unknown process type: {process_type}")
+            
+            # Send completion status
+            await self.send_status_update(session_id, 'completed')
+            self.ui_manager.update_status(f"✅ Automation completed!", "success")
+            
+        except Exception as e:
+            error_msg = str(e)
+            await self.send_status_update(session_id, 'failed', error_msg)
+            self.ui_manager.update_status(f"❌ Automation failed: {error_msg}", "error")
+    
+    async def send_status_update(self, session_id, status, error_message=None):
+        """Send status update to backend via WebSocket"""
+        try:
+            if self.is_connected:
+                message = {
+                    'type': 'automation_status_update',
+                    'session_id': session_id,
+                    'status': status,
+                    'timestamp': datetime.now().isoformat()
+                }
+                
+                if error_message:
+                    message['error_message'] = error_message
+                
+                await self.ws.send(json.dumps(message))
+                print(f"📤 Status update sent: {status}")
+        except Exception as e:
+            print(f"Failed to send status update: {e}")
+    
+    async def send_pong(self):
+        """Respond to ping message"""
+        try:
+            if self.is_connected:
+                await self.ws.send(json.dumps({
+                    'type': 'pong',
+                    'timestamp': datetime.now().isoformat()
+                }))
+        except Exception as e:
+            print(f"Failed to send pong: {e}")
+    
+    async def disconnect(self):
+        """Disconnect from WebSocket"""
+        self.is_running = False
+        if self.ws:
+            await self.ws.close()
+        self.is_connected = False
