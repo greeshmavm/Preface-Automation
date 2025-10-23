@@ -180,53 +180,138 @@ def wait_for_schemes_page(driver, wait):
 
 def extract_scrip_data(driver, wait):
     """
-    Extract scrip data from current scheme.
-    
-    NO CHANGES - Works exactly as before
+    Extract scrip data from current scheme with improved element interaction.
     """
     all_extracted_data = []
 
-    # 1. Click Scrip Generation tab
+    # ========================================
+    # 1. Click Scrip Generation tab - IMPROVED
+    # ========================================
     print("Clicking 'Scrip Generation' tab...")
     try:
-        scrip_gen_tab = wait.until(EC.element_to_be_clickable(
-            (By.XPATH, "//*[contains(text(),'Scrip Generation')]")
-        ))
-        scrip_gen_tab.click()
-        time.sleep(5)
+        # Wait for tab to be present
+        scrip_gen_tab = wait.until(
+            EC.presence_of_element_located((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
+        )
+        
+        # Scroll the tab into view first
+        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", scrip_gen_tab)
+        time.sleep(1)
+        
+        # Try multiple click methods
+        click_successful = False
+        
+        # Method 1: JavaScript click (most reliable when element is intercepted)
+        try:
+            driver.execute_script("arguments[0].click();", scrip_gen_tab)
+            print("✅ Clicked 'Scrip Generation' tab via JavaScript")
+            click_successful = True
+        except Exception as js_error:
+            print(f"⚠️ JS click failed: {js_error}")
+        
+        # Method 2: ActionChains click (if JS failed)
+        if not click_successful:
+            try:
+                from selenium.webdriver import ActionChains
+                actions = ActionChains(driver)
+                actions.move_to_element(scrip_gen_tab).click().perform()
+                print("✅ Clicked 'Scrip Generation' tab via ActionChains")
+                click_successful = True
+            except Exception as action_error:
+                print(f"⚠️ ActionChains click failed: {action_error}")
+        
+        # Method 3: Regular click (last resort)
+        if not click_successful:
+            try:
+                scrip_gen_tab.click()
+                print("✅ Clicked 'Scrip Generation' tab via regular click")
+                click_successful = True
+            except Exception as regular_error:
+                print(f"⚠️ Regular click failed: {regular_error}")
+        
+        if not click_successful:
+            print("❌ All click methods failed for 'Scrip Generation' tab")
+            return [], "SCHEME_CLICK_FAILED"
+        
+        time.sleep(5)  # Wait for table to load
+        
     except Exception as e:
-        print(f"❌ Failed to click 'Scrip Generation' tab. Error: {e}")
-        return [], "SCHEME_CLICK_FAILED"
+        print(f"❌ Failed to locate 'Scrip Generation' tab. Error: {e}")
+        return [], "SCHEME_TAB_NOT_FOUND"
 
-    # 2. Pagination setup (to 10)
+    # ========================================
+    # 2. Check if table has data - IMPROVED
+    # ========================================
+    print("⏳ Checking if scheme has data...")
+    try:
+        # Wait a moment for table to appear
+        time.sleep(3)
+        
+        # Check for "No matching records" message
+        try:
+            no_data_element = driver.find_element(
+                By.XPATH, 
+                "//td[contains(text(), 'No matching records') or contains(text(), 'No data available')]"
+            )
+            if no_data_element.is_displayed():
+                print("⚠️ Scheme has no data (No matching records found)")
+                return [], "SCHEME_EMPTY"
+        except NoSuchElementException:
+            print("✅ Scheme appears to have data")
+    except Exception as e:
+        print(f"⚠️ Could not verify data existence: {e}")
+
+    # ========================================
+    # 3. Pagination setup (to 10) - IMPROVED
+    # ========================================
     try:
         print("Attempting to set pagination to 10...")
+        
+        # Wait for dropdown to be clickable
         dropdown = WebDriverWait(driver, 15).until(
-            EC.element_to_be_clickable((By.CSS_SELECTOR, "mat-select[role='listbox']")))
-        dropdown.click()
+            EC.element_to_be_clickable((By.CSS_SELECTOR, "mat-select[role='listbox']"))
+        )
+        
+        # Scroll dropdown into view
+        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", dropdown)
         time.sleep(1)
+        
+        # Click dropdown using JS (more reliable)
+        driver.execute_script("arguments[0].click();", dropdown)
+        time.sleep(2)
 
+        # Select "10" option
         option_10 = WebDriverWait(driver, 15).until(
             EC.element_to_be_clickable((By.XPATH, "//mat-option//span[normalize-space()='10']"))
         )
-        option_10.click()
+        driver.execute_script("arguments[0].click();", option_10)
         time.sleep(4)
+        
         print("✅ Changed pagination to 10 records per page.")
+        
     except Exception as e:
-        print(f"⚠️ Warning: Failed to set pagination to 10. Proceeding with default view. Error: {e}")
+        print(f"⚠️ Warning: Failed to set pagination to 10. Error: {e}")
+        print("⚠️ Proceeding with default pagination...")
         time.sleep(3)
 
-    # 3. Get Scheme Name
+    # ========================================
+    # 4. Get Scheme Name (required for 'type' field)
+    # ========================================
     type_value = "UNKNOWN_SCHEME"
     try:
-        scheme_element = driver.find_element(By.XPATH, "//span[text()='Scheme Name:']/following-sibling::span")
+        scheme_element = driver.find_element(
+            By.XPATH, 
+            "//span[text()='Scheme Name:']/following-sibling::span"
+        )
         type_value = scheme_element.text.strip()
     except NoSuchElementException:
         print("⚠️ Could not find Scheme Name element.")
 
-    print(f"Scheme Type detected: {type_value}")
+    print(f"📋 Scheme Type detected: {type_value}")
 
-    # 4. Pagination Loop and Data Extraction
+    # ========================================
+    # 5. Pagination Loop and Data Extraction
+    # ========================================
     page_counter = 1
     NEXT_BUTTON_XPATH = "//button[contains(@class,'mat-paginator-navigation-next')]"
 
@@ -234,9 +319,11 @@ def extract_scrip_data(driver, wait):
         print(f"  [Page {page_counter}] Checking records...")
 
         try:
+            # Wait for table to load
             table = wait.until(EC.presence_of_element_located((By.TAG_NAME, "table")))
             rows = table.find_elements(By.XPATH, "./tbody/tr")
 
+            # Check for 'No matching records' text
             if not rows or (len(rows) == 1 and "No matching records" in rows[0].text):
                 print("⚠️ No records found on this page or end of records.")
                 break
@@ -258,6 +345,7 @@ def extract_scrip_data(driver, wait):
                 if len(cols) < 8:
                     continue
 
+                # Extract columns
                 sb_no = cols[1].text.strip() or None
                 sb_date_raw = cols[2].text.strip() or None
                 scroll_no = cols[3].text.strip() or None
@@ -295,6 +383,7 @@ def extract_scrip_data(driver, wait):
                     "scroll_type": scroll_type,
                     "amount": amount
                 })
+                
             except Exception as e:
                 print(f"  ⚠️ Error processing row on page {page_counter}: {e}")
 
@@ -311,7 +400,9 @@ def extract_scrip_data(driver, wait):
         except Exception:
             break
 
-    # 5. Return unique records
+    # ========================================
+    # 6. Return unique records
+    # ========================================
     seen_sb = set()
     unique_data = []
     for item in all_extracted_data:
@@ -327,12 +418,14 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
     Iterates through all schemes, processes data, and submits ALL collected data
     in a single API call at the end.
     
-    NO CHANGES - Works exactly as before
+    UPDATED: Better error handling for empty schemes and click failures
     """
     all_schemes_data = []
     total_records_extracted = 0
 
-    # Wait for overlay to disappear
+    # ========================================
+    # 1. Wait for overlay to disappear
+    # ========================================
     OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
     try:
         print("⏳ Waiting for page overlay/loading screen to disappear...")
@@ -341,7 +434,9 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
     except TimeoutException:
         print("⚠️ Timeout: Overlay did not disappear, continuing.")
 
-    # Navigate to Schemes List page
+    # ========================================
+    # 2. Navigate to Schemes List page
+    # ========================================
     ledger_card = wait.until(EC.element_to_be_clickable(
         (By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']")
     ))
@@ -356,6 +451,9 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
         driver.switch_to.window(driver.window_handles[-1])
     print("✅ Switched to the available schemes page.")
 
+    # ========================================
+    # 3. Get list of schemes
+    # ========================================
     try:
         scheme_list_container = wait_for_schemes_page(driver, wait)
         scheme_cards = scheme_list_container.find_elements(By.XPATH, "./div")
@@ -368,11 +466,16 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
     SCHEME_CONTAINER_XPATH = "//div[@class='row scheme-list']"
     SCHEME_DETAILS_TITLE_XPATH = "//div[contains(text(),'Overview')]"
 
+    # ========================================
+    # 4. Process each scheme
+    # ========================================
     for i in range(num_schemes):
         scheme_index = i + 1
-        print(f"\n--- PROCESSING SCHEME {scheme_index} ---")
+        print(f"\n{'='*60}")
+        print(f"  PROCESSING SCHEME {scheme_index} of {num_schemes}")
+        print(f"{'='*60}")
 
-        # Click View Complete Details
+        # A. Click View Complete Details button
         BUTTON_XPATH = f"//div[@class='row scheme-list']/div[{scheme_index}]//button[normalize-space()='View Complete Details']"
 
         try:
@@ -383,75 +486,153 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
             time.sleep(3)
 
         except Exception as e:
-            print(f"❌ Failed to click 'View Complete Details' for scheme {scheme_index}. Skipping. Error: {e}")
+            print(f"❌ Failed to click 'View Complete Details' for scheme {scheme_index}.")
+            print(f"   Error: {e}")
+            print(f"⚠️ Skipping this scheme and continuing to next...")
             continue
 
-        # Extract data
+        # B. Extract data for the current scheme
         extracted_data, scheme_type = extract_scrip_data(driver, wait)
 
-        if extracted_data:
-            print(f"✅ Extracted {len(extracted_data)} records for scheme: {scheme_type}.")
+        # ========================================
+        # C. Handle different extraction results
+        # ========================================
+        
+        # Case 1: Failed to click Scrip Generation tab
+        if scheme_type in ["SCHEME_CLICK_FAILED", "SCHEME_TAB_NOT_FOUND"]:
+            print(f"⚠️ Could not access Scrip Generation tab for scheme {scheme_index}")
+            print(f"   Reason: {scheme_type}")
+            print(f"⚠️ Attempting to navigate back and continue to next scheme...")
+            
+            # Try to recover and go back to scheme list
+            try:
+                print("   → Attempting recovery navigation (back twice)...")
+                driver.back()
+                time.sleep(2)
+                driver.back()
+                time.sleep(2)
+                wait_for_schemes_page(driver, wait)
+                print("   ✅ Successfully returned to scheme list after tab access failure")
+                continue  # Skip to next scheme
+                
+            except Exception as recovery_error:
+                print(f"   ❌ Recovery navigation failed: {recovery_error}")
+                print(f"   ❌ Cannot continue. Terminating scheme processing.")
+                break
+        
+        # Case 2: Scheme is empty (no data)
+        elif scheme_type == "SCHEME_EMPTY":
+            print(f"ℹ️ Scheme {scheme_index} has no data (empty scheme)")
+            print(f"✅ This is normal - continuing to next scheme.")
+            # Navigation back will be handled in the common navigation block below
+        
+        # Case 3: Successfully extracted data
+        elif extracted_data:
+            print(f"✅ Extracted {len(extracted_data)} records for scheme: {scheme_type}")
             all_schemes_data.extend(extracted_data)
             total_records_extracted += len(extracted_data)
+            print(f"📊 Total records so far: {total_records_extracted}")
+        
+        # Case 4: No data but also no specific error
         else:
-            print(f"⚠️ No records found for scheme {scheme_type}.")
+            print(f"⚠️ No records found for scheme: {scheme_type}")
 
-        # Navigate back twice
+        # ========================================
+        # D. Navigate back to scheme list (common for all cases)
+        # ========================================
         try:
-            print("Navigating back once (to Scheme Detail Overview).")
+            print("\n🔙 Navigating back to scheme list...")
+            
+            # Step 1: Back from Scrip Gen Table to Scheme Details Overview
+            print("   → Step 1: Back to Scheme Detail Overview...")
             driver.back()
             time.sleep(2)
-            wait.until(EC.presence_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH)))
-            print("✅ Returned to Scheme Detail Overview.")
+            
+            try:
+                wait.until(EC.presence_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH)))
+                print("   ✅ Returned to Scheme Detail Overview")
+            except TimeoutException:
+                print("   ⚠️ Could not confirm Scheme Detail Overview page, continuing...")
 
-            print("Navigating back a second time (to Scheme List).")
+            # Step 2: Back from Scheme Details Overview to Scheme List
+            print("   → Step 2: Back to Scheme List...")
             driver.back()
             time.sleep(2)
 
             wait_for_schemes_page(driver, wait)
-            print("✅ Scheme list ready for next iteration.")
+            print("   ✅ Scheme list ready for next iteration\n")
 
         except Exception as e:
-            print(f"🚨 CRITICAL NAVIGATION ERROR: Failed to return to schemes list. Terminating loop. Error: {e}")
+            print(f"\n🚨 CRITICAL NAVIGATION ERROR: {e}")
+            print(f"   Failed to return to schemes list after processing scheme {scheme_index}")
+            print(f"   Terminating loop to prevent infinite errors.")
             break
 
-    print("\n\n================================================")
-    print(f"  FINAL SUBMISSION: {total_records_extracted} Records from ALL Schemes")
-    print("================================================")
+    # ========================================
+    # 5. Final Summary and API Submission
+    # ========================================
+    print("\n" + "="*60)
+    print(f"  PROCESSING COMPLETE - SUMMARY")
+    print("="*60)
+    print(f"  Total Schemes Found:    {num_schemes}")
+    print(f"  Total Records Extracted: {total_records_extracted}")
+    print("="*60)
 
     if not all_schemes_data:
-        print("⚠️ No data collected across all schemes. Skipping API submission.")
+        print("\n⚠️ No data collected across all schemes.")
+        print("⚠️ Skipping API submission.")
+        print("\nPossible reasons:")
+        print("  • All schemes are empty")
+        print("  • Unable to access Scrip Generation tab")
+        print("  • Date range has no matching records")
         return
 
+    # ========================================
+    # 6. Prepare and submit API payload
+    # ========================================
     payload = {
         "session_id": session_data["session_id"],
         "process_type": session_data["process_type"],
         "data": all_schemes_data
     }
 
-    print("\n--- API Payload (Requested Format) ---")
-    print(json.dumps(payload, indent=4))
-    print("-" * 50)
+    print("\n" + "="*60)
+    print("  SUBMITTING DATA TO API")
+    print("="*60)
+    print(f"API Endpoint: {API_SUBMIT_DATA}")
+    print(f"Total Records: {len(all_schemes_data)}")
+    print("\n--- API Payload Preview ---")
+    print(json.dumps(payload, indent=2)[:500] + "..." if len(json.dumps(payload)) > 500 else json.dumps(payload, indent=2))
+    print("-" * 60)
 
     try:
+        print("\n📤 Sending data to API...")
         response = requests.post(API_SUBMIT_DATA, json=payload, timeout=30)
         response.raise_for_status()
 
-        print("✅ API Submission Successful.")
-        print("✅ API Response Status Code:", response.status_code)
+        print("\n✅ API SUBMISSION SUCCESSFUL!")
+        print(f"✅ Status Code: {response.status_code}")
 
         try:
             response_json = response.json()
-            print("✅ API Response (JSON):")
-            print(json.dumps(response_json, indent=4))
+            print("\n📥 API Response:")
+            print(json.dumps(response_json, indent=2))
         except json.JSONDecodeError:
-            print("✅ API Response (Text):")
+            print("\n📥 API Response (Text):")
             print(response.text)
 
+    except requests.exceptions.Timeout:
+        print("\n❌ API Request Timeout (30 seconds)")
+        print("   The data was prepared but submission failed due to timeout")
+        
     except requests.exceptions.RequestException as e:
-        print(f"❌ CRITICAL: Failed to send final consolidated data to API (Error: {e})")
+        print(f"\n❌ API Submission Failed!")
+        print(f"   Error: {e}")
+        print(f"   Data was extracted but could not be sent to backend")
 
-    print("\n--- FINAL PROCESSING COMPLETE ---")
+    print("\n" + "="*60)
+    print("  AUTOMATION COMPLETE")
+    print("="*60)
 
 
 # ============================================================================

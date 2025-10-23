@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
 import asyncio
+from PIL import Image, ImageTk
 
 
 class UIManager:
@@ -15,7 +16,8 @@ class UIManager:
         self.root = tk.Tk()
         self.root.title("Preface Automation Desktop")
         self.root.geometry("500x400")
-        self.root.resizable(False, False)
+        self.root.resizable(True, True)
+        self.root.configure(bg="#032D46")  # Custom background color (light bluish-gray)
         
         # Try to auto-login
         if self.auth_manager.access_token:
@@ -38,11 +40,19 @@ class UIManager:
         # Login Frame
         login_frame = ttk.Frame(self.root, padding="40")
         login_frame.pack(expand=True)
-        
+        try:
+            logo_img = Image.open("assets/logo.png")  # Path to your logo
+            logo_img = logo_img.resize((100, 120))  # Resize for display
+            self.logo_photo = ImageTk.PhotoImage(logo_img)
+            logo_label = tk.Label(login_frame, image=self.logo_photo, )
+            logo_label.grid(row=0, column=0, columnspan=2, pady=(0, 20))
+        except Exception as e:
+            print(f"⚠️ Could not load logo: {e}")
         # Title
-        title = ttk.Label(login_frame, text="Preface Automation Desktop", 
-                         font=("Arial", 16, "bold"))
-        title.grid(row=0, column=0, columnspan=2, pady=(0, 30))
+        # title = ttk.Label(login_frame, text="Preface Automation Desktop", 
+        #                  font=("Arial", 16, "bold"))
+        # title.grid(row=0, column=0, columnspan=2, pady=(0, 30))
+        # title.grid(row=1, column=0, columnspan=2, pady=(0, 30))
         
         # Username
         ttk.Label(login_frame, text="Username:").grid(row=1, column=0, sticky="w", pady=5)
@@ -110,7 +120,7 @@ class UIManager:
             widget.destroy()
         
         # Main frame
-        main_frame = ttk.Frame(self.root, padding="20")
+        main_frame = tk.Frame(self.root, bg="#032D46", padx=20, pady=20)
         main_frame.pack(fill="both", expand=True)
         
         # Header
