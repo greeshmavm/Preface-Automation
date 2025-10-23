@@ -121,8 +121,7 @@ class WebSocketClient:
             
             # Run automation in executor (blocking operations)
             loop = asyncio.get_event_loop()
-            print("process_type:",process_type)
-            if  process_type == 'session_generation' or process_type == 'SESSION_GENERATION':
+            if  process_type == 'session_generation':
                 self.ui_manager.update_status("▶ Running ICEGATE Step 1", "info")
                 await loop.run_in_executor(None, run_first_icegate_automation, data)
                 
