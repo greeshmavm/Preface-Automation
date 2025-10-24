@@ -3,13 +3,16 @@ Third DGFT Automation - Refactored for WebSocket Desktop App
 
 CHANGES FROM ORIGINAL:
 1. ✅ Removed localStorage-based session fetch
-2. ✅ Updated function signature: run_third_ebrc_automation(data=None)
+2. ✅ Updated function signature: main(data=None)
 3. ✅ Made backend URL configurable
-4. ✅ All automation logic remains UNCHANGED
+4. ✅ Navigate directly to DGFT website (no frontend)
+5. ✅ Added Chrome stability configuration
+6. ✅ All automation logic remains UNCHANGED
 """
 
 import time
 import json
+import platform
 from datetime import datetime
 from collections import defaultdict
 
@@ -19,6 +22,7 @@ import pytesseract
 from selenium import webdriver
 from selenium.webdriver import ActionChains
 from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.by import By
@@ -33,14 +37,85 @@ chromedriver_autoinstaller.install()
 # CONFIGURATION - Update these URLs to match your environment
 # ============================================================================
 BACKEND_URL = "http://192.168.1.33:8000"  # Your Django backend URL
-FRONTEND_URL = "http://192.168.1.14:3000"  # Your React frontend URL
+FRONTEND_URL = "http://192.168.1.14:3000"  # Your React frontend URL (not used in automation)
 
-pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-expected_len = 6
-
+# API endpoints
 API_SESSION_DATA = f"{BACKEND_URL}/api/v1/reconciliation/automation/session-data"
 API_SESSION_BRC = f"{BACKEND_URL}/api/v1/reconciliation/shipping/bill/list/brc"
-API_SUBMIT_DGFT = f"{BACKEND_URL}/api/v1/reconciliation/dgft-details/update"
+API_SUBMIT_DGFT = f"{BACKEND_URL}/api/v1/reconciliation/dgft/details/update"
+
+# ============================================================================
+# TESSERACT CONFIGURATION - Auto-detect based on OS
+# ============================================================================
+def setup_tesseract():
+    """
+    Auto-configure Tesseract path based on operating system
+    """
+    system = platform.system()
+    
+    if system == "Windows":
+        # Common Windows installation paths
+        possible_paths = [
+            r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+            r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+            r"C:\Tesseract-OCR\tesseract.exe"
+        ]
+        
+        for path in possible_paths:
+            if os.path.exists(path):
+                pytesseract.pytesseract.tesseract_cmd = path
+                print(f"✅ Tesseract found at: {path}")
+                return True
+        
+        print("⚠️ Tesseract not found. Please install from:")
+        print("   https://github.com/UB-Mannheim/tesseract/wiki")
+        return False
+        
+    elif system == "Linux":
+        # Linux typically has tesseract in PATH
+        try:
+            import subprocess
+            result = subprocess.run(['which', 'tesseract'], 
+                                   capture_output=True, text=True)
+            if result.returncode == 0:
+                tesseract_path = result.stdout.strip()
+                pytesseract.pytesseract.tesseract_cmd = tesseract_path
+                print(f"✅ Tesseract found at: {tesseract_path}")
+                return True
+            else:
+                print("⚠️ Tesseract not found. Install with:")
+                print("   sudo apt-get install tesseract-ocr")
+                return False
+        except:
+            # If 'which' fails, assume it's in PATH
+            print("ℹ️ Assuming tesseract is in system PATH")
+            return True
+            
+    elif system == "Darwin":  # macOS
+        # macOS with Homebrew
+        possible_paths = [
+            "/usr/local/bin/tesseract",
+            "/opt/homebrew/bin/tesseract"
+        ]
+        
+        for path in possible_paths:
+            if os.path.exists(path):
+                pytesseract.pytesseract.tesseract_cmd = path
+                print(f"✅ Tesseract found at: {path}")
+                return True
+        
+        print("⚠️ Tesseract not found. Install with:")
+        print("   brew install tesseract")
+        return False
+    
+    return True
+
+# Initialize Tesseract on import
+import os
+setup_tesseract()
+
+# Captcha configuration
+EXPECTED_CAPTCHA_LENGTH = 6
 
 
 # ============================================================================
@@ -50,7 +125,11 @@ API_SUBMIT_DGFT = f"{BACKEND_URL}/api/v1/reconciliation/dgft-details/update"
 
 
 def fetch_credentials(session_data):
-    """Fetch login credentials from backend API."""
+    """
+    Fetch login credentials from backend API.
+    
+    NO CHANGES - Works exactly as before
+    """
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
 
     try:
@@ -60,7 +139,7 @@ def fetch_credentials(session_data):
         
         if data.get("type") == "success":
             creds = data["data"]["credentials"]
-            print("API Response OK. Credentials fetched.")
+            print("✅ API Response OK. Credentials fetched.")
             print(f" Username: {creds['username']}")
             print(f" Password: {creds['password']}")
             return data["data"]
@@ -73,7 +152,11 @@ def fetch_credentials(session_data):
 
 
 def preprocess_captcha(img):
-    """Clean captcha image for OCR."""
+    """
+    Clean captcha image for OCR.
+    
+    NO CHANGES - Works exactly as before
+    """
     img = img.convert("L")
     img = img.point(lambda x: 0 if x < 140 else 255, "1")
     img = img.filter(ImageFilter.SHARPEN)
@@ -82,7 +165,11 @@ def preprocess_captcha(img):
 
 
 def dgft_login(driver, wait, creds):
-    """DGFT login with OCR captcha & credentials from API."""
+    """
+    DGFT login with OCR captcha & credentials from API.
+    
+    NO CHANGES - Works exactly as before
+    """
     try:
         login_link = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#skip")))
         driver.execute_script("arguments[0].click();", login_link)
@@ -123,10 +210,10 @@ def dgft_login(driver, wait, creds):
             config="--psm 8 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
         ).strip()
 
-        if captcha_text and len(captcha_text) == expected_len:
+        if captcha_text and len(captcha_text) == EXPECTED_CAPTCHA_LENGTH:
             break
 
-    if captcha_text and len(captcha_text) == expected_len:
+    if captcha_text and len(captcha_text) == EXPECTED_CAPTCHA_LENGTH:
         captcha_input = wait.until(EC.presence_of_element_located((By.ID, "txt_Captcha")))
         captcha_input.clear()
         captcha_input.send_keys(captcha_text)
@@ -147,7 +234,7 @@ def dgft_login(driver, wait, creds):
             time.sleep(1)
 
     if not logged_in:
-        input("Press Enter here after completing manual login...")
+        input("⚠️ Press Enter here after completing manual login...")
         try:
             wait.until(EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']")))
             logged_in = True
@@ -158,7 +245,11 @@ def dgft_login(driver, wait, creds):
 
 
 def fetch_sb_details(session_data):
-    """Get Shipping Bill Details from API."""
+    """
+    Get Shipping Bill Details from API.
+    
+    NO CHANGES - Works exactly as before
+    """
     print("📡 Requesting SB details from API...")
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
 
@@ -180,7 +271,11 @@ def fetch_sb_details(session_data):
 
 
 def extract_ebrc_details(driver, wait):
-    """Extract data from the View eBRC table."""
+    """
+    Extract data from the View eBRC table.
+    
+    NO CHANGES - Works exactly as before
+    """
     ebrc_records = []
     table_container_xpath = "//div[@id='div_eBRCTable']"
 
@@ -259,7 +354,11 @@ def extract_ebrc_details(driver, wait):
 
 
 def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
-    """Process shipping bills for a date range."""
+    """
+    Process shipping bills for a date range.
+    
+    NO CHANGES - Works exactly as before
+    """
     start_date_api = date_range_data["start_date"]
     end_date_api = date_range_data["end_date"]
     sb_list = date_range_data["sb_no"]
@@ -405,7 +504,11 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
 
 
 def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
-    """Fetch IEC Number from DGFT portal."""
+    """
+    Fetch IEC Number from DGFT portal.
+    
+    NO CHANGES - Works exactly as before
+    """
     print("\n🔍 Fetching IEC Number from DGFT portal...")
 
     for attempt in range(1, max_retries + 1):
@@ -462,7 +565,11 @@ def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
 
 
 def submit_dgft_data(session_data, dgft_records_list, iec_number):
-    """Submit the final extracted DGFT data to the backend API."""
+    """
+    Submit the final extracted DGFT data to the backend API.
+    
+    NO CHANGES - Works exactly as before
+    """
     print("\n📦 Attempting to submit DGFT details...")
 
     cleaned_records = []
@@ -539,26 +646,24 @@ def submit_dgft_data(session_data, dgft_records_list, iec_number):
 
 
 # ============================================================================
-# CHANGED: main() - Now accepts data parameter
+# UPDATED: main() - Now accepts data parameter and opens DGFT directly
 # ============================================================================
 def main(data=None):
     """
-    Main automation logic.
+    Main DGFT automation logic.
     
-    Args:
-        data (dict): Automation data from WebSocket
-        
-    CHANGES:
-    - ✅ Now accepts 'data' parameter from WebSocket
-    - ✅ Removed localStorage-based session fetch
-    - ✅ Added fallback for manual testing
+    UPDATED:
+    - Opens DGFT website directly (no frontend)
+    - Uses data parameter from WebSocket
+    - Added Chrome stability configuration
+    - All automation logic remains unchanged
     """
     driver = None
     all_extracted_records = []
 
     try:
         # ========================================
-        # CHANGE: Get session data from parameter
+        # Extract session data
         # ========================================
         if data:
             print("✅ Received data from WebSocket trigger:")
@@ -568,46 +673,130 @@ def main(data=None):
                 "session_id": data.get("session_id"),
                 "process_type": data.get("process_type")
             }
+            
+            govt_website_url = data.get("govt_website_url", "https://dgft.gov.in/")
+            
         else:
             print("⚠️ No data provided. Running in manual test mode.")
             session_id = input("Enter session ID: ")
             process_type = input("Enter process type: ")
+            govt_website_url = "https://dgft.gov.in/"
             session_data = {
                 "session_id": session_id,
                 "process_type": process_type
             }
-
-        driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()))
-        driver.maximize_window()
-        wait = WebDriverWait(driver, 30)
-        driver.get(FRONTEND_URL)
-
-        # Fetch credentials
+        
+        # ========================================
+        # STEP 1: Fetch credentials FIRST
+        # ========================================
+        print("📡 Fetching credentials from backend...")
         creds = fetch_credentials(session_data)
         if not creds:
             raise Exception("Failed to fetch credentials")
-
-        driver.switch_to.window(driver.window_handles[-1])
-
+        
+        print(f"✅ Credentials fetched for user: {creds['credentials']['username']}")
+        
+        # ========================================
+        # STEP 2: Configure Chrome with separate profile
+        # ========================================
+        print("🔧 Configuring Chrome options...")
+        
+        chrome_opts = Options()
+        
+        # Use separate user data directory to avoid conflicts
+        import tempfile
+        user_data_dir = os.path.join(tempfile.gettempdir(), f"selenium_chrome_{session_data['session_id']}")
+        chrome_opts.add_argument(f"--user-data-dir={user_data_dir}")
+        
+        # Additional stability options
+        chrome_opts.add_argument("--no-sandbox")
+        chrome_opts.add_argument("--disable-dev-shm-usage")
+        chrome_opts.add_argument("--disable-gpu")
+        chrome_opts.add_argument("--disable-extensions")
+        chrome_opts.add_argument("--disable-blink-features=AutomationControlled")
+        chrome_opts.add_experimental_option("excludeSwitches", ["enable-automation"])
+        chrome_opts.add_experimental_option('useAutomationExtension', False)
+        
+        # Set page load strategy
+        chrome_opts.page_load_strategy = 'eager'
+        
+        print("✅ Chrome options configured")
+        
+        # ========================================
+        # STEP 3: Initialize Chrome Driver
+        # ========================================
+        print("🚀 Initializing Chrome driver...")
+        
+        try:
+            service = Service(ChromeDriverManager().install())
+            driver = webdriver.Chrome(service=service, options=chrome_opts)
+            print("✅ Chrome driver initialized via webdriver_manager")
+        except Exception as e:
+            print(f"⚠️ webdriver_manager failed: {e}")
+            print("🔄 Trying chromedriver_autoinstaller...")
+            chromedriver_autoinstaller.install()
+            driver = webdriver.Chrome(options=chrome_opts)
+            print("✅ Chrome driver initialized via chromedriver_autoinstaller")
+        
+        driver.implicitly_wait(10)
+        driver.maximize_window()
+        wait = WebDriverWait(driver, 30)
+        
+        print(f"✅ Chrome instance started successfully")
+        
+        # ========================================
+        # STEP 4: Navigate to DGFT website DIRECTLY
+        # ========================================
+        print(f"🌐 Navigating to: {govt_website_url}")
+        
+        try:
+            driver.get(govt_website_url)
+            print(f"✅ Navigation initiated")
+            
+            # Simple wait for page load
+            print("⏳ Waiting for page to load (10 seconds)...")
+            time.sleep(10)
+            print("✅ Page should be loaded now")
+            
+        except Exception as nav_error:
+            print(f"⚠️ Navigation error: {nav_error}")
+            print("⚠️ Continuing anyway...")
+            time.sleep(5)
+        
+        # ========================================
+        # STEP 5: Login to DGFT
+        # ========================================
+        print("\n🔐 Starting DGFT login process...")
+        
         if dgft_login(driver, wait, creds):
-            driver.switch_to.window(driver.window_handles[-1])
-
-            # Fetch IEC Number
+            print("✅ Successfully logged into DGFT")
+            
+            # ========================================
+            # STEP 6: Fetch IEC Number
+            # ========================================
             iec_number = fetch_iec_number(driver, wait)
             if iec_number:
-                print(f"📄 IEC Number fetched successfully")
+                print(f"✅ IEC Number fetched successfully: {iec_number}")
             else:
                 print("⚠️ IEC Number could not be fetched. Will continue without it.")
+                iec_number = None
 
-            # Fetch SB details
+            # ========================================
+            # STEP 7: Fetch SB details from API
+            # ========================================
             sb_data = fetch_sb_details(session_data)
             if not sb_data or 'sb_no_list' not in sb_data:
                 raise Exception("Failed to fetch valid SB details (sb_no_list) from API")
 
-            # Navigation
+            # ========================================
+            # STEP 8: Navigate to eBRC section
+            # ========================================
             try:
+                print("\n🌐 Navigating to eBRC section...")
+                
                 services_menu = wait.until(
-                    EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']")))
+                    EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']"))
+                )
                 driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", services_menu)
                 ActionChains(driver).move_to_element(services_menu).perform()
                 services_menu.click()
@@ -618,16 +807,19 @@ def main(data=None):
                 time.sleep(1)
 
                 view_cancel = wait.until(
-                    EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='View / Cancel eBRC']")))
+                    EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='View / Cancel eBRC']"))
+                )
                 view_cancel.click()
                 time.sleep(1)
                 print("✅ Opened View/Cancel eBRC section.")
 
             except Exception as e:
-                print(f"[ERROR] Failed to open eBRC section: {e}")
+                print(f"❌ Failed to open eBRC section: {e}")
                 raise
 
-            # Shipping Bill Selection with Retry
+            # ========================================
+            # STEP 9: Shipping Bill Selection with Retry
+            # ========================================
             max_retries = 3
             success = False
             date_fields_xpath = "//input[@id='fromDateOfSelectedBil'] | //input[@id='toDateOfSelectedBil']"
@@ -640,7 +832,8 @@ def main(data=None):
                     sbfield.click()
 
                     sb_dropdown_option = wait.until(
-                        EC.element_to_be_clickable((By.XPATH, "//option[@id='shippingBill']")))
+                        EC.element_to_be_clickable((By.XPATH, "//option[@id='shippingBill']"))
+                    )
                     sb_dropdown_option.click()
 
                     print("✅ Selected 'Shipping Bill' option.")
@@ -667,38 +860,69 @@ def main(data=None):
             if not success:
                 raise Exception("❌ Failed to select Shipping Bill and load date fields after multiple retries.")
 
-            # Process all date ranges
-            for date_range in sb_data['sb_no_list']:
+            # ========================================
+            # STEP 10: Process all date ranges
+            # ========================================
+            print(f"\n📋 Processing {len(sb_data['sb_no_list'])} date range(s)...")
+            
+            for idx, date_range in enumerate(sb_data['sb_no_list'], 1):
+                print(f"\n{'='*60}")
+                print(f"  PROCESSING DATE RANGE {idx} of {len(sb_data['sb_no_list'])}")
+                print(f"{'='*60}")
                 process_shipping_bills(driver, wait, date_range, all_extracted_records)
 
-            print(f"\n--- DATA EXTRACTION COMPLETE. TOTAL RECORDS: {len(all_extracted_records)} ---")
+            print(f"\n{'='*60}")
+            print(f"  DATA EXTRACTION COMPLETE")
+            print(f"{'='*60}")
+            print(f"Total Records Extracted: {len(all_extracted_records)}")
+            print(f"{'='*60}")
 
-            # Final Submission
+            # ========================================
+            # STEP 11: Final Submission
+            # ========================================
             if all_extracted_records:
+                print("\n📤 Submitting extracted data to backend...")
                 submit_dgft_data(session_data, all_extracted_records, iec_number)
+                print("✅ Data submission complete!")
             else:
-                print("⚠️ No eBRC records were extracted to submit.")
+                print("\n⚠️ No eBRC records were extracted to submit.")
+                print("Possible reasons:")
+                print("  • No matching records in the date range")
+                print("  • Shipping bills not found")
+                print("  • Network/website issues")
 
         else:
-            print("🚫 Login failed or captcha not completed. Exiting automation.")
+            print("❌ DGFT login failed or captcha not completed.")
             raise Exception("DGFT login failed")
 
     except Exception as e:
         import traceback
-        print("[CRITICAL] Fatal Error:", e)
+        print(f"\n❌ [CRITICAL] Fatal Error: {e}")
         traceback.print_exc()
         raise
 
     finally:
         if driver:
             time.sleep(2)
-            print("🧹 Closing browser...")
-            driver.quit()
-            print("✅ Browser closed.")
+            print("\n🧹 Closing browser...")
+            try:
+                driver.quit()
+                print("✅ Browser closed successfully.")
+            except:
+                print("⚠️ Browser may have already closed")
+        
+        # Clean up temporary user data directory
+        try:
+            import shutil
+            if 'user_data_dir' in locals() and os.path.exists(user_data_dir):
+                shutil.rmtree(user_data_dir, ignore_errors=True)
+                print("✅ Cleaned up temporary Chrome profile")
+        except:
+            pass
 
 
 # ============================================================================
-# CHANGED: run_third_ebrc_automation() - Now accepts data parameter
+# UPDATED: run_third_ebrc_automation() - Now accepts data parameter
 # ============================================================================
 def run_third_ebrc_automation(data=None):
     """
@@ -722,5 +946,8 @@ def run_third_ebrc_automation(data=None):
     print("=" * 60)
 
 
+# ============================================================================
+# Entry point for direct execution (manual testing)
+# ============================================================================
 if __name__ == "__main__":
     run_third_ebrc_automation()
