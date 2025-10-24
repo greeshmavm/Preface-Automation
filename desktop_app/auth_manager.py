@@ -80,7 +80,7 @@ class AuthManager:
             
             if response.status_code == 200:
                 data = response.json()
-                self.access_token = data['access']
+                self.access_token = data['token']
                 self.token_expiry = datetime.now() + timedelta(hours=2)
                 self.save_credentials()
                 return True, "Token refreshed"

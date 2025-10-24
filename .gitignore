@@ -1,6 +1,7 @@
 .venv/
 venv/
 __pycache__/
+Auto_folder/__pycache__/
 
 # IDE settings
 .idea/
