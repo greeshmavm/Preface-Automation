@@ -20,14 +20,11 @@ chromedriver_autoinstaller.install()
 API_SUBMIT_DATA = f"{BACKEND_URL}/api/v1/reconciliation/automation/submit/data"
 
 def fetch_credentials(session_data):
-    """
-    Fetch login credentials from backend API.
-    """
+    """ Fetch login credentials from backend API. """
     payload = {
         "session_id": session_data["session_id"],
         "process_type": session_data["process_type"]
     }
-
     try:
         response = requests.post(API_SESSION_DATA, json=payload, timeout=10)
         response.raise_for_status()
@@ -45,13 +42,17 @@ def fetch_credentials(session_data):
 
 
 def wait_for_schemes_page(driver, wait):
-    """
-    Waits for the scheme list container to be visible after navigation.
-    """
+    """Waits for the scheme list container to be visible after navigation."""
     SCHEME_LIST_XPATH = "//div[@class='row scheme-list']"
     try:
         container = wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_LIST_XPATH)))
-        time.sleep(2)
+        try:
+            WebDriverWait(driver, 3).until(
+                EC.presence_of_element_located((By.XPATH, "//div[@class='row scheme-list']//div[contains(@class, 'scheme')]"))
+            )
+        except TimeoutException:
+            pass
+        
         print("✅ Scheme list page is stable.")
         return container
     except TimeoutException:
@@ -61,9 +62,7 @@ def wait_for_schemes_page(driver, wait):
 
 
 def extract_scrip_data(driver, wait):
-    """
-    Extract scrip data from current scheme with improved element interaction.
-    """
+    """ Extract scrip data from current scheme with improved element interaction. """
     all_extracted_data = []
     try:
         # Wait for tab to be present
