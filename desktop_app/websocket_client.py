@@ -112,7 +112,6 @@ class WebSocketClient:
         """Run the automation based on process type"""
         session_id = data.get('session_id')
         process_type = data.get('process_type', '')
-        
         try:
             # Import automation functions
             from Auto_folder.first_icegate import run_first_icegate_automation

@@ -212,7 +212,6 @@ def get_api_client(auth_manager=None):
     Returns:
         AuthenticatedAPIClient instance
     """
-    print("Sarath S Nair111111111111111111111111111111111111111111111 2222222222222222222222222222222")
     global _api_client_instance
     
     if _api_client_instance is None:
