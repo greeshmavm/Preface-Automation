@@ -569,17 +569,28 @@ def main(data=None,api_client=None):
         driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 30)
-        try:
-            driver.get(govt_website_url)
-            # Simple wait for page load
-            print("⏳ Waiting for page to load (10 seconds)...")
-            time.sleep(10)
-            print("✅ Page should be loaded now")
-            
-        except Exception as nav_error:
-            print(f"⚠️ Navigation error: {nav_error}")
-            print("⚠️ Continuing anyway...")
-            time.sleep(5)
+        MAX_NAV_RETRIES = 3
+        page_loaded = False
+        for attempt in range(MAX_NAV_RETRIES):
+            try:
+                print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
+                driver.get(govt_website_url)
+                # Simple wait for page load
+                print("⏳ Waiting for page to load (10 seconds)...")
+                time.sleep(10)
+                print("✅ Page loaded successfully")
+                page_loaded = True
+                break  # Exit loop if successful
+            except Exception as nav_error:
+                print(f"⚠️ Navigation error on attempt {attempt + 1}: {nav_error}")
+                if attempt < MAX_NAV_RETRIES - 1:
+                    print(f"🔄 Retrying in 3 seconds...")
+                    time.sleep(3)
+                else:
+                    print("❌ Failed to load page after all retries")
+
+        if not page_loaded:
+            raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
         if dgft_login(driver, wait, creds):
             print("✅ Successfully logged into DGFT")
             iec_number = fetch_iec_number(driver, wait)
