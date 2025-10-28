@@ -19,10 +19,13 @@ LOG_FILE = APP_DIR / "automation.log"
 # Create app directory if it doesn't exist
 APP_DIR.mkdir(exist_ok=True)
 
+#Captcha length for DGFT login
+EXPECTED_CAPTCHA_LENGTH = 6
+
 # WebSocket endpoints
 WS_AUTOMATION_ENDPOINT = "/ws/automation/desktop/{device_id}/?token={token}"
 
 # API endpoints
 API_LOGIN = "/api/v1/login"
 API_TOKEN_REFRESH = "/api/v1/refresh"
-API_SESSION_DATA = f"{BACKEND_URL}/api/v1/reconciliation/automation/session-data"
+API_SESSION_DATA = "/api/v1/reconciliation/automation/session-data"

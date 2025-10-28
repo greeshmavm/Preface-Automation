@@ -15,18 +15,23 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.by import By
 from datetime import datetime
 import chromedriver_autoinstaller
-from desktop_app.config import BACKEND_URL,API_SESSION_DATA
+from Auto_folder.api_client import get_api_client
+from desktop_app.config import API_SESSION_DATA
 chromedriver_autoinstaller.install()
-API_SUBMIT_DATA = f"{BACKEND_URL}/api/v1/reconciliation/automation/submit/data"
+API_SUBMIT_DATA = "/api/v1/reconciliation/automation/submit/data"
 
-def fetch_credentials(session_data):
+def fetch_credentials(session_data,api_client):
     """ Fetch login credentials from backend API. """
     payload = {
         "session_id": session_data["session_id"],
         "process_type": session_data["process_type"]
     }
     try:
-        response = requests.post(API_SESSION_DATA, json=payload, timeout=10)
+        response = api_client.post(
+            API_SESSION_DATA,
+            json=payload,
+            timeout=10
+        )
         response.raise_for_status()
         data = response.json()
         if data.get("type") == "success":
@@ -71,7 +76,6 @@ def extract_scrip_data(driver, wait):
         )
         # Scroll the tab into view first
         driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", scrip_gen_tab)
-        time.sleep(1)
         
         # Try multiple click methods
         click_successful = False
@@ -105,7 +109,6 @@ def extract_scrip_data(driver, wait):
             print("❌ All click methods failed for 'Scrip Generation' tab")
             return [], "SCHEME_CLICK_FAILED"
         
-        time.sleep(5)  # Wait for table to load
         
     except Exception as e:
         print(f"❌ Failed to locate 'Scrip Generation' tab. Error: {e}")
@@ -114,8 +117,6 @@ def extract_scrip_data(driver, wait):
     print("⏳ Checking if scheme has data...")
     try:
         # Wait a moment for table to appear
-        time.sleep(3)
-        
         # Check for "No matching records" message
         try:
             no_data_element = driver.find_element(
@@ -139,21 +140,23 @@ def extract_scrip_data(driver, wait):
         
         # Scroll dropdown into view
         driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", dropdown)
-        time.sleep(1)
         
         # Click dropdown using JS (more reliable)
         driver.execute_script("arguments[0].click();", dropdown)
-        time.sleep(2)
+        time.sleep(0.5)
 
         option_10 = WebDriverWait(driver, 15).until(
             EC.element_to_be_clickable((By.XPATH, "//mat-option//span[normalize-space()='100']"))
         )
         driver.execute_script("arguments[0].click();", option_10)
-        time.sleep(4)
+        try:
+            WebDriverWait(driver, 5).until(EC.staleness_of(driver.find_element(By.TAG_NAME, "table")))
+            WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.TAG_NAME, "table")))
+        except:
+            time.sleep(1)
     except Exception as e:
         print(f"⚠️ Warning: Failed to set pagination to 100. Error: {e}")
         print("⚠️ Proceeding with default pagination...")
-        time.sleep(3)
 
     type_value = "UNKNOWN_SCHEME"
     try:
@@ -244,7 +247,12 @@ def extract_scrip_data(driver, wait):
             if next_button.is_enabled():
                 driver.execute_script("arguments[0].click();", next_button)
                 page_counter += 1
-                time.sleep(5)
+                time.sleep(1)  # Brief delay for page transition
+                try:
+                    WebDriverWait(driver, 5).until(EC.staleness_of(table))
+                    WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.TAG_NAME, "table")))
+                except:
+                    time.sleep(1)
             else:
                 break
         except Exception:
@@ -260,7 +268,7 @@ def extract_scrip_data(driver, wait):
     return unique_data, type_value
 
 
-def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_data):
+def handle_scrip_generation(driver, wait, session_data,api_client):
     """
     Iterates through all schemes, processes data, and submits ALL collected data
     in a single API call at the end.
@@ -270,25 +278,32 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
 
     OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
     try:
-        print("⏳ Waiting for page overlay/loading screen to disappear...")
-        WebDriverWait(driver, 10).until(EC.invisibility_of_element_located((By.XPATH, OVERLAY_XPATH)))
-        print("✅ Dashboard ready.")
-    except TimeoutException:
-        print("⚠️ Timeout: Overlay did not disappear, continuing.")
+        overlay_elements = driver.find_elements(By.XPATH, OVERLAY_XPATH)
+        if overlay_elements and overlay_elements[0].is_displayed():
+            print("⏳ Waiting for dashboard overlay to disappear...")
+            WebDriverWait(driver, 10).until(EC.invisibility_of_element_located((By.XPATH, OVERLAY_XPATH)))
+            print("✅ Dashboard ready")
+        else:
+            print("✅ Dashboard ready (no overlay)")
+    except Exception as e:
+        print(f"⚠️ Dashboard overlay check failed: {e}, continuing...")
 
     ledger_card = wait.until(EC.element_to_be_clickable(
         (By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']")
     ))
     ledger_card.click()
-    time.sleep(1)
+    WebDriverWait(driver, 5).until(
+        EC.element_to_be_clickable((By.XPATH, "//h2[@id='schemeCount']"))
+    )
 
     option = wait.until(EC.element_to_be_clickable((By.XPATH, "//h2[@id='schemeCount']")))
     option.click()
-    time.sleep(1)
+    time.sleep(0.5)  
+    if len(driver.window_handles) > 1:
+        WebDriverWait(driver, 5).until(lambda d: len(d.window_handles) > 1)
 
     if len(driver.window_handles) > 1:
         driver.switch_to.window(driver.window_handles[-1])
-    print("✅ Switched to the available schemes page.")
 
     try:
         scheme_list_container = wait_for_schemes_page(driver, wait)
@@ -314,7 +329,12 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
             scheme_list_container = wait_for_schemes_page(driver, wait)
             complete_detail_btn = wait.until(EC.element_to_be_clickable((By.XPATH, BUTTON_XPATH)))
             complete_detail_btn.click()
-            time.sleep(3)
+            try:
+                WebDriverWait(driver, 5).until(
+                    EC.presence_of_element_located((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
+                )
+            except TimeoutException:
+                time.sleep(1)
 
         except Exception as e:
             print(f"❌ Failed to click 'View Complete Details' for scheme {scheme_index}.")
@@ -332,9 +352,14 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
             # Try to recover and go back to scheme list
             try:
                 driver.back()
-                time.sleep(2)
+                try:
+                    WebDriverWait(driver, 5).until(
+                        EC.presence_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH))
+                    )
+                except TimeoutException:
+                    time.sleep(0.5)
                 driver.back()
-                time.sleep(2)
+                time.sleep(0.5)
                 wait_for_schemes_page(driver, wait)
                 print("   ✅ Successfully returned to scheme list after tab access failure")
                 continue  # Skip to next scheme
@@ -404,7 +429,12 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
     print("-" * 60)
 
     try:
-        response = requests.post(API_SUBMIT_DATA, json=payload, timeout=30)
+        # response = requests.post(API_SUBMIT_DATA, json=payload, timeout=30)
+        response = api_client.post(
+            API_SUBMIT_DATA,
+            json=payload,
+            timeout=30
+        )
         response.raise_for_status()
 
         print("\n✅ API SUBMISSION SUCCESSFUL!")
@@ -430,7 +460,7 @@ def handle_scrip_generation(driver, wait, start_date_str, end_date_str, session_
     print("="*60)
 
 
-def main_automation_logic(data=None):
+def main_automation_logic(data=None,api_client=None):
     """
     Main automation logic - simplified without JS checks.
     """
@@ -464,11 +494,11 @@ def main_automation_logic(data=None):
 
         for attempt in range(MAX_RETRIES):
             print(f"Attempting to fetch credentials (Attempt {attempt + 1}/{MAX_RETRIES})...")
-            api_data = fetch_credentials(session_data)
+            api_data = fetch_credentials(session_data,api_client)
             if api_data:
                 break
             print(f"Error during API fetch. Retrying in {RETRY_DELAY} seconds...")
-            time.sleep(RETRY_DELAY)
+            time.sleep(2)
 
         if not api_data:
             print("❌ Failed to fetch credentials after multiple retries.")
@@ -515,41 +545,44 @@ def main_automation_logic(data=None):
         
         try:
             driver.get(govt_website_url)
-            time.sleep(10)
+            WebDriverWait(driver, 15).until(
+                lambda d: d.execute_script('return document.readyState') == 'complete'
+            )
+            print("✅ Page loaded successfully")
         except Exception as nav_error:
             print(f"⚠️ Navigation error: {nav_error}")
             print("⚠️ Continuing anyway...")
-            time.sleep(5)
-        
         OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
         try:
-            WebDriverWait(driver, 10).until(
-                EC.invisibility_of_element_located((By.XPATH, OVERLAY_XPATH))
-            )
-        except TimeoutException:
-            print("ℹ️ No overlay detected or already gone")
+            overlay_elements = driver.find_elements(By.XPATH, OVERLAY_XPATH)
+            if overlay_elements and overlay_elements[0].is_displayed():
+                print("⏳ Overlay detected, waiting for it to disappear...")
+                WebDriverWait(driver, 10).until(
+                    EC.invisibility_of_element_located((By.XPATH, OVERLAY_XPATH))
+                )
+                print("✅ Overlay disappeared")
+            else:
+                print("✅ No overlay present")
         except Exception as e:
             print(f"⚠️ Overlay check failed: {e}, continuing...")
-        
+
+        # IMPROVED: Check if popup EXISTS first, then close it
         try:
-            popup = WebDriverWait(driver, 5).until(
-                EC.presence_of_element_located((By.ID, "ym-auto-pop-up-content"))
-            )
-            # Try to close popup without JS first
-            try:
-                close_btn = popup.find_element(By.CSS_SELECTOR, ".close")
-                close_btn.click()
-            except:
-                # Fallback to JS if needed
+            popup_elements = driver.find_elements(By.ID, "ym-auto-pop-up-content")
+            if popup_elements and popup_elements[0].is_displayed():
+                print("⏳ Popup detected, closing it...")
+                popup = popup_elements[0]
                 try:
+                    close_btn = popup.find_element(By.CSS_SELECTOR, ".close")
+                    close_btn.click()
+                    print("✅ Popup closed via button")
+                except:
                     driver.execute_script("arguments[0].remove();", popup)
                     print("✅ Popup removed via JS")
-                except:
-                    print("⚠️ Could not remove popup, continuing...")
-        except TimeoutException:
-            print("ℹ️ No popup to remove")
+            else:
+                print("✅ No popup present")
         except Exception as e:
-            print(f"⚠️ Popup removal failed: {e}, continuing...")
+            print(f"⚠️ Popup handling failed: {e}, continuing...")
 
         try:
             icegate_element = WebDriverWait(driver, 30).until(
@@ -563,7 +596,6 @@ def main_automation_logic(data=None):
             login_box = driver.find_element(By.CSS_SELECTOR, "#login-box")
             # Try native scrolling first
             driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", login_box)
-            time.sleep(1)
             print("✅ Login form scrolled into view")
         except Exception as e:
             print(f"⚠️ Could not scroll: {e}, continuing...")
@@ -582,19 +614,15 @@ def main_automation_logic(data=None):
             print(f"❌ Error entering credentials: {e}")
             raise
 
-        # Wait for dashboard - No JS
-        time.sleep(8)  # Simple wait
-        
         try:
-            WebDriverWait(driver, 30).until(
+            WebDriverWait(driver, 15).until(
                 EC.visibility_of_element_located((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
             )
+            print("✅ Dashboard loaded successfully")
         except TimeoutException:
-            print("⚠️ Dashboard element not found, but continuing...")
-            # Check if we're logged in by looking for any known element
-            time.sleep(5)
+            print("⚠️ Dashboard taking longer than expected, checking for errors...")
         
-        handle_scrip_generation(driver, wait, start_date, end_date, session_data)
+        handle_scrip_generation(driver, wait, session_data,api_client)
         print("\n✅ Automation completed successfully!")
 
     except Exception as e:
@@ -622,10 +650,13 @@ def main_automation_logic(data=None):
 
 
 def run_first_icegate_automation(data=None):
-    #Callable function for desktop app.
-    print("  🚀 FIRST ICEGATE AUTOMATION - STARTING")
-    main_automation_logic(data)
-    print("  ✅ FIRST ICEGATE AUTOMATION - COMPLETED")
+    try:
+        api_client = get_api_client()
+        main_automation_logic(data, api_client)
+        
+    except Exception as e:
+        print(f"❌ Automation failed: {e}")
+        raise
 
 if __name__ == "__main__":
     run_first_icegate_automation()

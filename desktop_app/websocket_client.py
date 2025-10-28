@@ -118,7 +118,8 @@ class WebSocketClient:
             from Auto_folder.first_icegate import run_first_icegate_automation
             from Auto_folder.second_icegate import run_second_icegate_automation
             from Auto_folder.Third_ebrc import run_third_ebrc_automation
-            
+            from Auto_folder.api_client import get_api_client
+            api_client = get_api_client(self.auth_manager) 
             # Run automation in executor (blocking operations)
             loop = asyncio.get_event_loop()
             if  process_type == 'session_generation':

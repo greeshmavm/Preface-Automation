@@ -20,18 +20,23 @@ import chromedriver_autoinstaller
 from selenium.webdriver import ActionChains
 from selenium.webdriver.common.keys import Keys
 chromedriver_autoinstaller.install()
-from desktop_app.config import BACKEND_URL,API_SESSION_DATA
-API_SB_LIST = f"{BACKEND_URL}/api/v1/reconciliation/shipping/bill/list"
-API_UPDATE_SCRIP = f"{BACKEND_URL}/api/v1/reconciliation/scrip-number/update"
+from Auto_folder.api_client import get_api_client
+from desktop_app.config import API_SESSION_DATA
+API_SB_LIST = "api/v1/reconciliation/shipping/bill/list"
+API_UPDATE_SCRIP = "/api/v1/reconciliation/scrip-number/update"
 
-def fetch_credentials(session_data):
+def fetch_credentials(session_data,api_client):
     #Fetch login credentials from backend API.
     payload = {
         "session_id": session_data["session_id"],
         "process_type": session_data["process_type"]
     }
     try:
-        response = requests.post(API_SESSION_DATA, json=payload, timeout=10)
+        response = api_client.post(
+            API_SESSION_DATA,
+            json=payload,
+            timeout=10
+        )
         response.raise_for_status()
         data = response.json()
         
@@ -79,7 +84,7 @@ def login_to_icegate(driver, wait, username, password):
         raise
 
 
-def process_scheme_data(driver, wait, sb_data, scheme_name):
+def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
     """
     Handles navigation to Scrip tab, pagination, matching SBs, and API update
     for a single scheme.
@@ -440,7 +445,11 @@ def process_scheme_data(driver, wait, sb_data, scheme_name):
     #         print(f"   Endpoint: {API_UPDATE_SCRIP}")
             
     #         try:
-    #             resp = requests.post(API_UPDATE_SCRIP, json=payload, timeout=10)
+    #             resp = api_client.post(
+    #                API_UPDATE_SCRIP,
+    #                json=payload,
+    #                timeout=10
+    #             )
     #             resp.raise_for_status()
                 
     #             print(f"✅ API Update Successful!")
@@ -493,7 +502,11 @@ def process_scheme_data(driver, wait, sb_data, scheme_name):
         payload = {"port_code_id": port_code_id, "scrip_code": scrip_code}
         print(f"📤 Sending Static Scrip Code: {scrip_code} → API ...")
         try:
-            resp = requests.post(API_UPDATE_SCRIP, json=payload, timeout=10)
+            resp = api_client.post(
+                API_UPDATE_SCRIP,
+                json=payload,
+                timeout=10
+            )
             resp.raise_for_status()
             print("✅ API Update Response:", resp.json())
         except Exception as e:
@@ -502,11 +515,15 @@ def process_scheme_data(driver, wait, sb_data, scheme_name):
     return total_matched_rows
 
 
-def handle_scrip_generation(driver, wait, session_data):
+def handle_scrip_generation(driver, wait, session_data,api_client):
     #Iterate through schemes, call processing, and navigate back.
-    payload = {"session_id": session_data["session_id"], "process_type": "SCRIP_GENERATION"}
+    payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
     try:
-        response = requests.post(API_SB_LIST, json=payload, timeout=10)
+        response = api_client.post(
+            API_SB_LIST,
+            json=payload,
+            timeout=10
+        )
         response.raise_for_status()
         sb_data = response.json().get("data")
     except Exception as e:
@@ -575,7 +592,7 @@ def handle_scrip_generation(driver, wait, session_data):
             time.sleep(3)
             driver.switch_to.window(driver.window_handles[-1])
 
-            matched_count = process_scheme_data(driver, wait, sb_data, scheme_name)
+            matched_count = process_scheme_data(driver, wait, sb_data, scheme_name,api_client)
 
             if matched_count > 0:
                 total_schemes_processed += 1
@@ -599,7 +616,7 @@ def handle_scrip_generation(driver, wait, session_data):
             break
 
 
-def main(data=None):
+def main(data=None,api_client=None):
     #Main automation logic.
     driver = None
     try:
@@ -620,7 +637,7 @@ def main(data=None):
                 "session_id": session_id,
                 "process_type": process_type
             }
-        creds = fetch_credentials(session_data)
+        creds = fetch_credentials(session_data,api_client)
         if not creds:
             print("❌ Cannot continue without credentials.")
             raise Exception("Failed to fetch credentials")
@@ -649,16 +666,12 @@ def main(data=None):
         except Exception as e:
             chromedriver_autoinstaller.install()
             driver = webdriver.Chrome(options=chrome_opts)
-            print("✅ Chrome driver initialized via chromedriver_autoinstaller")
-        
         driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 50)
         try:
             driver.get(govt_website_url)
             time.sleep(10)
-            print("✅ Page should be loaded now")
-            
         except Exception as nav_error:
             print(f"⚠️ Navigation error: {nav_error}")
             print("⚠️ Continuing anyway...")
@@ -702,7 +715,6 @@ def main(data=None):
             time.sleep(1)
         except Exception as e:
             print(f"⚠️ Could not scroll: {e}, continuing...")
-
         try:
             icegate_element.clear()
             icegate_element.send_keys(username)
@@ -723,7 +735,7 @@ def main(data=None):
         except TimeoutException:
             print("⚠️ Dashboard element not found, but continuing...")
             time.sleep(5)
-        handle_scrip_generation(driver, wait, session_data)
+        handle_scrip_generation(driver, wait, session_data,api_client)
         print("\n✅ Automation completed successfully!")
     except WebDriverException as e:
         print("❌ WebDriver Error:", e)
@@ -738,7 +750,6 @@ def main(data=None):
                 print("✅ Browser closed successfully.")
             except:
                 print("⚠️ Browser may have already closed")
-                
         # Clean up temporary user data directory
         try:
             import shutil
@@ -750,9 +761,12 @@ def main(data=None):
 
 
 def run_second_icegate_automation(data=None):
-    #Callable function for desktop app.
     print("  🚀 SECOND ICEGATE AUTOMATION - STARTING")
-    main(data)
+    
+    api_client = get_api_client()
+    main(data,api_client)
+    
     print("  ✅ SECOND ICEGATE AUTOMATION - COMPLETED")
+    
 if __name__ == "__main__":
     run_second_icegate_automation()

@@ -17,11 +17,12 @@ from selenium.webdriver.common.by import By
 from selenium.common.exceptions import TimeoutException, NoSuchElementException, StaleElementReferenceException
 from webdriver_manager.chrome import ChromeDriverManager
 import chromedriver_autoinstaller
-from desktop_app.config import BACKEND_URL,API_SESSION_DATA
+from desktop_app.config import API_SESSION_DATA,EXPECTED_CAPTCHA_LENGTH
+from Auto_folder.api_client import get_api_client
 chromedriver_autoinstaller.install()
 # API endpoints
-API_SESSION_BRC = f"{BACKEND_URL}/api/v1/reconciliation/shipping/bill/list/brc"
-API_SUBMIT_DGFT = f"{BACKEND_URL}/api/v1/reconciliation/dgft/details/update"
+API_SESSION_BRC = "/api/v1/reconciliation/shipping/bill/list/brc"
+API_SUBMIT_DGFT = "/api/v1/reconciliation/dgft/details/update"
 
 def setup_tesseract():
     """ Auto-configure Tesseract path based on operating system """
@@ -84,12 +85,16 @@ import os
 setup_tesseract()
 
 # Captcha configuration
-EXPECTED_CAPTCHA_LENGTH = 6
-def fetch_credentials(session_data):
+
+def fetch_credentials(session_data,api_client):
     """ Fetch login credentials from backend API. """
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
     try:
-        response = requests.post(API_SESSION_DATA, json=payload, timeout=10)
+        response = api_client.post(
+            API_SESSION_DATA,
+            json=payload,
+            timeout=10
+        )
         response.raise_for_status()
         data = response.json()
         
@@ -119,7 +124,6 @@ def dgft_login(driver, wait, creds):
     try:
         login_link = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#skip")))
         driver.execute_script("arguments[0].click();", login_link)
-        print("[INFO] Clicked Login link via JS.")
     except Exception as e:
         print(f"[ERROR] Could not click #skip: {e}")
         return False
@@ -190,11 +194,15 @@ def dgft_login(driver, wait, creds):
     return logged_in
 
 
-def fetch_sb_details(session_data):
+def fetch_sb_details(session_data,api_client):
     """Get Shipping Bill Details from API."""
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
     try:
-        response = requests.post(API_SESSION_BRC, json=payload, timeout=10)
+        response = api_client.post(
+            API_SESSION_BRC,
+            json=payload,
+            timeout=10
+        )
         response.raise_for_status()
         data = response.json()
 
@@ -280,7 +288,7 @@ def extract_ebrc_details(driver, wait):
     return ebrc_records
 
 
-def process_shipping_bills(driver, wait, date_range_data, all_dgft_records):
+def process_shipping_bills(driver, wait, date_range_data, all_dgft_records,api_client):
     """Process shipping bills for a date range."""
     start_date_api = date_range_data["start_date"]
     end_date_api = date_range_data["end_date"]
@@ -434,7 +442,7 @@ def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
                 return None
 
 
-def submit_dgft_data(session_data, dgft_records_list, iec_number):
+def submit_dgft_data(session_data, dgft_records_list, iec_number,api_client):
     """Submit the final extracted DGFT data to the backend API."""
     cleaned_records = []
     for record in dgft_records_list:
@@ -482,7 +490,11 @@ def submit_dgft_data(session_data, dgft_records_list, iec_number):
         "dgft_records": final_dgft_records
     }
     try:
-        response = requests.post(API_SUBMIT_DGFT, json=final_payload, timeout=15)
+        response = api_client.post(
+            API_SUBMIT_DGFT,
+            json=final_payload,
+            timeout=15
+        )
         response.raise_for_status()
 
         print(f"Status Code: {response.status_code}")
@@ -502,7 +514,7 @@ def submit_dgft_data(session_data, dgft_records_list, iec_number):
         return 0
 
 
-def main(data=None):
+def main(data=None,api_client=None):
     """ Main DGFT automation logic."""
     driver = None
     all_extracted_records = []
@@ -524,7 +536,7 @@ def main(data=None):
                 "session_id": session_id,
                 "process_type": process_type
             }
-        creds = fetch_credentials(session_data)
+        creds = fetch_credentials(session_data,api_client)
         if not creds:
             raise Exception("Failed to fetch credentials")
         chrome_opts = Options()
@@ -576,7 +588,7 @@ def main(data=None):
             else:
                 print("⚠️ IEC Number could not be fetched. Will continue without it.")
                 iec_number = None
-            sb_data = fetch_sb_details(session_data)
+            sb_data = fetch_sb_details(session_data,api_client)
             if not sb_data or 'sb_no_list' not in sb_data:
                 raise Exception("Failed to fetch valid SB details (sb_no_list) from API")
             try:
@@ -640,14 +652,14 @@ def main(data=None):
                 raise Exception("❌ Failed to select Shipping Bill and load date fields after multiple retries.")
             for idx, date_range in enumerate(sb_data['sb_no_list'], 1):
                 print(f"  PROCESSING DATE RANGE {idx} of {len(sb_data['sb_no_list'])}")
-                process_shipping_bills(driver, wait, date_range, all_extracted_records)
+                process_shipping_bills(driver, wait, date_range, all_extracted_records,api_client)
             print(f"\n{'='*60}")
             print(f"  DATA EXTRACTION COMPLETE")
             print(f"{'='*60}")
             print(f"Total Records Extracted: {len(all_extracted_records)}")
             print(f"{'='*60}")
             if all_extracted_records:
-                submit_dgft_data(session_data, all_extracted_records, iec_number)
+                submit_dgft_data(session_data, all_extracted_records, iec_number,api_client)
                 print("✅ Data submission complete!")
             else:
                 print("\n⚠️ No eBRC records were extracted to submit.")
@@ -687,7 +699,10 @@ def main(data=None):
 def run_third_ebrc_automation(data=None):
     """Callable function for desktop app."""
     print("  🚀 THIRD DGFT AUTOMATION - STARTING")
-    main(data)
+    
+    api_client = get_api_client()
+    main(data,api_client)
+    
     print("  ✅ THIRD DGFT AUTOMATION - COMPLETED")
 
 if __name__ == "__main__":
