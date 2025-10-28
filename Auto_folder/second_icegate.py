@@ -1,11 +1,5 @@
 """
 Second ICEGATE Automation - Refactored for WebSocket Desktop App
-
-CHANGES FROM ORIGINAL:
-1. ✅ Removed localStorage-based session fetch
-2. ✅ Updated function signature: run_second_icegate_automation(data=None)
-3. ✅ Made backend URL configurable
-4. ✅ All automation logic remains UNCHANGED
 """
 
 import time
@@ -23,49 +17,32 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.by import By
 import chromedriver_autoinstaller
-
+from selenium.webdriver import ActionChains
+from selenium.webdriver.common.keys import Keys
 chromedriver_autoinstaller.install()
+from Auto_folder.api_client import get_api_client
+from desktop_app.config import API_SESSION_DATA
+API_SB_LIST = "api/v1/reconciliation/shipping/bill/list"
+API_UPDATE_SCRIP = "/api/v1/reconciliation/scrip-number/update"
 
-
-# ============================================================================
-# CONFIGURATION - Update these URLs to match your environment
-# ============================================================================
-BACKEND_URL = "http://192.168.1.33:8000"  # Your Django backend URL
-FRONTEND_URL = "http://192.168.1.14:3000"  # Your React frontend URL
-
-API_SESSION_DATA = f"{BACKEND_URL}/api/v1/reconciliation/automation/session-data"
-API_SB_LIST = f"{BACKEND_URL}/api/v1/reconciliation/shipping/bill/list"
-API_UPDATE_SCRIP = f"{BACKEND_URL}/api/v1/reconciliation/scrip-number/update"
-
-
-# ============================================================================
-# REMOVED: wait_for_session_details() function
-# REASON: Session data now comes from WebSocket trigger via function parameter
-# ============================================================================
-
-
-def fetch_credentials(session_data):
-    """
-    Fetch login credentials from backend API.
-    
-    NO CHANGES - Works exactly as before
-    """
+def fetch_credentials(session_data,api_client):
+    #Fetch login credentials from backend API.
     payload = {
         "session_id": session_data["session_id"],
         "process_type": session_data["process_type"]
     }
-
     try:
-        response = requests.post(API_SESSION_DATA, json=payload, timeout=10)
+        response = api_client.post(
+            API_SESSION_DATA,
+            json=payload,
+            timeout=10
+        )
         response.raise_for_status()
         data = response.json()
         
         if data.get("type") == "success":
             creds = data["data"]["credentials"]
             print("✅ API Response OK. Credentials fetched.")
-            print(f" Start Date: {data['data']['start_date']}")
-            print(f" End Date: {data['data']['end_date']}")
-            print(f" Username : {creds['username']}")
             return data["data"]
         else:
             print("❌ API returned error:", data.get("message", "Unknown error"))
@@ -76,45 +53,30 @@ def fetch_credentials(session_data):
 
 
 def login_to_icegate(driver, wait, username, password):
-    """
-    Force auto-login into ICEGATE.
-    
-    NO CHANGES - Works exactly as before
-    """
-    print("\n🌐 Switching to IceGate tab for login...")
+    #Force auto-login into ICEGATE.
     driver.switch_to.window(driver.window_handles[-1])
-    print("Current URL:", driver.current_url)
     driver.refresh()
-
-    # Remove popup if present
     try:
         popup = WebDriverWait(driver, 5).until(
             EC.presence_of_element_located((By.ID, "ym-auto-pop-up-content"))
         )
         driver.execute_script("arguments[0].remove();", popup)
-        print("Popup removed.")
     except TimeoutException:
         pass
 
     try:
-        print("⏳ Waiting for login form...")
         icegate_input = WebDriverWait(driver, 20).until(
             EC.visibility_of_element_located((By.CSS_SELECTOR, "#icegateId"))
         )
-
         driver.execute_script("arguments[0].scrollIntoView({block:'center'});", icegate_input)
         time.sleep(1)
-
         icegate_input.clear()
         icegate_input.send_keys(username)
-
         pwd_input = driver.find_element(By.ID, "password")
         pwd_input.clear()
         pwd_input.send_keys(password)
-
         login_btn = driver.find_element(By.CSS_SELECTOR, ".btn.login")
         login_btn.click()
-        print("🔑 Login button clicked, waiting for dashboard...")
         time.sleep(6)
         print("✅ Login successful (assumed after wait).")
     except Exception as e:
@@ -122,12 +84,10 @@ def login_to_icegate(driver, wait, username, password):
         raise
 
 
-def process_scheme_data(driver, wait, sb_data, scheme_name):
+def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
     """
     Handles navigation to Scrip tab, pagination, matching SBs, and API update
     for a single scheme.
-    
-    NO CHANGES - Works exactly as before
     """
     port_code = sb_data.get("port_code", "")
     port_code_id = sb_data.get("port_code_id", "")
@@ -151,11 +111,9 @@ def process_scheme_data(driver, wait, sb_data, scheme_name):
         dropdown.click()
         time.sleep(1)
 
-        option_50 = wait.until(EC.element_to_be_clickable((By.XPATH, "//mat-option//span[normalize-space()='10']")))
+        option_50 = wait.until(EC.element_to_be_clickable((By.XPATH, "//mat-option//span[normalize-space()='100']")))
         option_50.click()
         time.sleep(3)
-
-        print(f"📄 Pagination set to 50 per page for {scheme_name}.")
     except Exception as e:
         print(f"❌ Failed to set pagination for {scheme_name}. Error: {e}")
         try:
@@ -163,16 +121,10 @@ def process_scheme_data(driver, wait, sb_data, scheme_name):
         except:
             pass
         return 0
-
-    # Pagination Loop and SB Matching
-    print(f"\n🔍 Matching rows for {scheme_name}...")
-
     total_matched_rows = 0
     page_counter = 1
 
     while True:
-        print(f"  [Page {page_counter}] Checking records...")
-
         try:
             table = wait.until(EC.presence_of_element_located((By.TAG_NAME, "table")))
             rows = table.find_elements(By.XPATH, ".//tbody/tr")
@@ -217,14 +169,62 @@ def process_scheme_data(driver, wait, sb_data, scheme_name):
                 )
 
                 if is_match:
-                    checkbox = cells[0].find_element(By.XPATH, ".//mat-checkbox")
-                    driver.execute_script("arguments[0].scrollIntoView({block:'center'});", checkbox)
+                    print(f"   ✓ Match found: SB {sb_no} | Port {row_port_code} | Date {sb_date_str}")
                     
-                    for _ in range(3):
-                        driver.execute_script("arguments[0].click();", checkbox)
-                        time.sleep(0.1)
-
-                    total_matched_rows += 1
+                    # Find the mat-checkbox element
+                    try:
+                        # Try to find the actual input checkbox first
+                        checkbox_input = cells[0].find_element(By.XPATH, ".//input[@type='checkbox']")
+                        checkbox_container = cells[0].find_element(By.XPATH, ".//mat-checkbox")
+                        
+                        # Scroll into view
+                        driver.execute_script("arguments[0].scrollIntoView({block:'center'});", checkbox_container)
+                        time.sleep(0.3)
+                        
+                        # Check if already checked
+                        is_already_checked = checkbox_input.is_selected()
+                        
+                        if not is_already_checked:
+                            # Method 1: Try clicking the label/div (most reliable for Angular Material)
+                            try:
+                                checkbox_label = cells[0].find_element(By.XPATH, ".//label[contains(@class, 'mat-checkbox-layout')]")
+                                driver.execute_script("arguments[0].click();", checkbox_label)
+                                time.sleep(0.2)
+                                print(f"      → Clicked via label")
+                            except:
+                                # Method 2: Click the container
+                                driver.execute_script("arguments[0].click();", checkbox_container)
+                                time.sleep(0.2)
+                                print(f"      → Clicked via container")
+                            
+                            # Verify checkbox is now checked
+                            time.sleep(0.3)
+                            if checkbox_input.is_selected():
+                                print(f"      ✅ Checkbox verified as CHECKED")
+                                total_matched_rows += 1
+                            else:
+                                print(f"      ⚠️ Checkbox click may have failed - trying again")
+                                
+                                # Try one more time with ActionChains
+                                try:
+                                    actions = ActionChains(driver)
+                                    actions.move_to_element(checkbox_container).click().perform()
+                                    time.sleep(0.3)
+                                    
+                                    if checkbox_input.is_selected():
+                                        print(f"      ✅ Checkbox checked via ActionChains")
+                                        total_matched_rows += 1
+                                    else:
+                                        print(f"      ❌ Checkbox still not checked after retry")
+                                except Exception as action_error:
+                                    print(f"      ❌ ActionChains failed: {action_error}")
+                        else:
+                            print(f"      ✅ Checkbox already checked")
+                            total_matched_rows += 1
+                            
+                    except Exception as checkbox_error:
+                        print(f"      ❌ Error handling checkbox: {checkbox_error}")
+                        continue
 
             except Exception as e:
                 print(f"  ⚠️ Error in row {index} on page {page_counter}: {e}")
@@ -246,31 +246,284 @@ def process_scheme_data(driver, wait, sb_data, scheme_name):
 
     print(f"\n✅ Total matched rows for {scheme_name}: {total_matched_rows}")
 
-    # Generate scrip code & send update
+    # ========================================================================
+    # PRODUCTION CODE: Generate Scrip by Clicking Button and Extract from Modal
+    # ========================================================================
+    # if total_matched_rows > 0:
+    #     try:
+    #         # Step 1: Click "Create Scrip" button
+    #         print("\n🔘 [STEP 1/5] Waiting for 'Create Scrip' button to be clickable...")
+    #         try:
+    #             create_scrip = wait.until(
+    #                 EC.element_to_be_clickable((By.XPATH, "//button[normalize-space()='Create Scrip']"))
+    #             )
+    #             print("✅ 'Create Scrip' button found!")
+                
+    #             # Scroll button into view
+    #             driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", create_scrip)
+    #             time.sleep(1)
+                
+    #             # Click button
+    #             create_scrip.click()
+    #             print("✅ 'Create Scrip' button clicked successfully!")
+                
+    #         except TimeoutException:
+    #             print("❌ [ERROR] 'Create Scrip' button not found within timeout period")
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
+    #         except Exception as btn_error:
+    #             print(f"❌ [ERROR] Failed to click 'Create Scrip' button: {btn_error}")
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
+
+    #         # Step 2: Wait for modal to appear (FIXED - handles Angular animation)
+    #         print("\n🪟 [STEP 2/5] Waiting for scrip modal to appear...")
+            
+    #         # Brief pause for click to register
+    #         time.sleep(1)
+            
+    #         try:
+    #             # Wait for mat-dialog-container to be present in DOM
+    #             print("   Looking for modal in DOM...")
+    #             modal = WebDriverWait(driver, 10).until(
+    #                 EC.presence_of_element_located(
+    #                     (By.XPATH, "//mat-dialog-container[@role='dialog']")
+    #                 )
+    #             )
+    #             print("   ✅ Modal found in DOM")
+                
+    #             # Wait for Angular Material animation to complete
+    #             print("   ⏳ Waiting for modal animation to complete...")
+    #             time.sleep(1.5)  # Standard Angular Material animation duration
+                
+    #             # Verify modal is now visible
+    #             if modal.is_displayed():
+    #                 print("✅ Scrip modal is visible and ready!")
+    #             else:
+    #                 print("   ⚠️ Modal in DOM but not visible, waiting longer...")
+    #                 WebDriverWait(driver, 5).until(
+    #                     lambda d: modal.is_displayed()
+    #                 )
+    #                 print("✅ Modal is now visible!")
+                
+    #         except TimeoutException:
+    #             print("❌ [ERROR] Scrip modal did not appear in DOM within 10 seconds")
+    #             print("   → Checking for error messages...")
+                
+    #             # Check for error messages on page
+    #             try:
+    #                 error_msg = driver.find_element(
+    #                     By.XPATH, 
+    #                     "//div[contains(@class, 'alert-danger') or contains(@class, 'error')]"
+    #                 )
+    #                 if error_msg.is_displayed():
+    #                     print(f"   ⚠️ Error message found: {error_msg.text}")
+    #             except NoSuchElementException:
+    #                 print("   → No error message found")
+                
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
+                
+    #         except Exception as modal_error:
+    #             print(f"❌ [ERROR] Failed to detect modal: {modal_error}")
+    #             import traceback
+    #             traceback.print_exc()
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
+
+    #         # Step 3: Extract Scrip Number from modal (FIXED - improved XPath)
+    #         print("\n🔎 [STEP 3/5] Extracting Scrip Number from modal...")
+    #         try:
+    #             # Method 1: Extract only direct text (exclude copy icon)
+    #             print("   Trying primary XPath (direct text extraction)...")
+    #             try:
+    #                 scrip_container = WebDriverWait(driver, 5).until(
+    #                     EC.presence_of_element_located(
+    #                         (By.XPATH, "//div[contains(@class, 'scrip-number')]//div[contains(@class, 'pl-2')]")
+    #                     )
+    #                 )
+    #                 # Get only direct text content, ignoring child elements
+    #                 scrip_no = driver.execute_script(
+    #                     "return arguments[0].childNodes[0].textContent.trim();", 
+    #                     scrip_container
+    #                 )
+    #                 print(f"   ✅ Found via direct text extraction")
+                    
+    #             except (TimeoutException, Exception):
+    #                 # Method 2: Fallback to text-based approach
+    #                 print("   ⚠️ Primary method failed, trying fallback...")
+    #                 scrip_no_elem = WebDriverWait(driver, 5).until(
+    #                     EC.presence_of_element_located(
+    #                         (By.XPATH, "//div[contains(text(), 'Scrip Number')]/following-sibling::div")
+    #                     )
+    #                 )
+    #                 # Use JS to get direct text only
+    #                 scrip_no = driver.execute_script(
+    #                     "return arguments[0].childNodes[0].textContent.trim();", 
+    #                     scrip_no_elem
+    #                 )
+    #                 print(f"   ✅ Found via fallback method")
+                
+    #             # Validate scrip number
+    #             if not scrip_no:
+    #                 raise ValueError("Scrip number element found but text is empty")
+                
+    #             # Verify format (should be numeric)
+    #             if not scrip_no.replace('-', '').replace('/', '').isdigit():
+    #                 print(f"   ⚠️ Warning: Scrip number has unexpected format: {scrip_no}")
+                
+    #             print(f"✅ Scrip Number extracted successfully: {scrip_no}")
+                
+    #         except TimeoutException:
+    #             print("❌ [ERROR] Scrip Number element not found in modal")
+    #             print("   → Modal opened but scrip number element is missing")
+                
+    #             # Debug: Print modal content
+    #             try:
+    #                 modal_text = modal.text
+    #                 print(f"   → Modal content: {modal_text[:200]}...")
+    #             except:
+    #                 pass
+                
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
+                
+    #         except ValueError as val_error:
+    #             print(f"❌ [ERROR] {val_error}")
+    #             print("   → Scrip number element exists but contains no text")
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
+                
+    #         except Exception as scrip_error:
+    #             print(f"❌ [ERROR] Failed to extract scrip number: {scrip_error}")
+    #             import traceback
+    #             traceback.print_exc()
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
+
+    #         # Step 4: Close the modal
+    #         print("\n🚪 [STEP 4/5] Attempting to close modal...")
+    #         try:
+    #             close_btn = modal.find_element(By.XPATH, ".//span[@class='material-icons pointer']")
+    #             driver.execute_script("arguments[0].click();", close_btn)
+    #             print("✅ Modal closed successfully")
+    #             time.sleep(1)
+                
+    #         except NoSuchElementException:
+    #             print("⚠️ [WARNING] Close button not found in modal")
+    #             print("   → Trying alternative close methods...")
+                
+    #             # Try alternative close methods
+    #             try:
+    #                 # Method 1: ESC key
+    #                 from selenium.webdriver.common.keys import Keys
+    #                 modal.send_keys(Keys.ESCAPE)
+    #                 print("   ✅ Modal closed using ESC key")
+    #                 time.sleep(1)
+    #             except:
+    #                 try:
+    #                     # Method 2: Click backdrop
+    #                     backdrop = driver.find_element(By.CSS_SELECTOR, ".cdk-overlay-backdrop")
+    #                     backdrop.click()
+    #                     print("   ✅ Modal closed by clicking backdrop")
+    #                     time.sleep(1)
+    #                 except:
+    #                     print("   ⚠️ Could not close modal, but continuing anyway...")
+                        
+    #         except Exception as close_error:
+    #             print(f"⚠️ [WARNING] Could not close modal: {close_error}")
+    #             print("   → Continuing with API update anyway...")
+
+    #         # Step 5: Send Scrip Number to API
+    #         print(f"\n📤 [STEP 5/5] Sending Scrip Number to API...")
+    #         payload = {
+    #             "port_code_id": port_code_id,
+    #             "scrip_code": scrip_no
+    #         }
+            
+    #         print(f"   Payload: {json.dumps(payload, indent=2)}")
+    #         print(f"   Endpoint: {API_UPDATE_SCRIP}")
+            
+    #         try:
+    #             resp = api_client.post(
+    #                API_UPDATE_SCRIP,
+    #                json=payload,
+    #                timeout=10
+    #             )
+    #             resp.raise_for_status()
+                
+    #             print(f"✅ API Update Successful!")
+    #             print(f"   Status Code: {resp.status_code}")
+                
+    #             try:
+    #                 response_json = resp.json()
+    #                 print(f"   Response: {json.dumps(response_json, indent=2)}")
+    #             except json.JSONDecodeError:
+    #                 print(f"   Response (text): {resp.text}")
+                    
+    #         except requests.exceptions.Timeout:
+    #             print(f"❌ [ERROR] API request timed out after 10 seconds")
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+                
+    #         except requests.exceptions.HTTPError as http_error:
+    #             print(f"❌ [ERROR] API request failed with HTTP error: {http_error}")
+    #             print(f"   Status Code: {resp.status_code}")
+    #             try:
+    #                 error_response = resp.json()
+    #                 print(f"   Error Response: {json.dumps(error_response, indent=2)}")
+    #             except:
+    #                 print(f"   Error Response (text): {resp.text}")
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+                
+    #         except requests.exceptions.RequestException as req_error:
+    #             print(f"❌ [ERROR] API request failed: {req_error}")
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+                
+    #         except Exception as api_error:
+    #             print(f"❌ [ERROR] Unexpected error during API call: {api_error}")
+    #             import traceback
+    #             traceback.print_exc()
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+
+    #     except Exception as e:
+    #         print(f"\n❌ [CRITICAL ERROR] Unexpected error in scrip generation process: {e}")
+    #         import traceback
+    #         traceback.print_exc()
+    #         print("   → Skipping API update for this scheme")
+    #         return total_matched_rows
+
+    # ========================================================================
+    # TESTING CODE (COMMENTED): Static Scrip Generation
+    # Uncomment this block for testing without clicking "Create Scrip" button
+    # ========================================================================
     if total_matched_rows > 0:
+        print("\n🧪 [TESTING MODE] Generating static scrip number...")
         scrip_code = f"SCR{random.randint(100000, 999999)}"
         payload = {"port_code_id": port_code_id, "scrip_code": scrip_code}
-        print(f"📤 Sending Scrip Code: {scrip_code} → API ...")
+        print(f"📤 Sending Static Scrip Code: {scrip_code} → API ...")
         try:
-            resp = requests.post(API_UPDATE_SCRIP, json=payload, timeout=10)
-            print("API Update Response:", resp.json())
+            resp = api_client.post(
+                API_UPDATE_SCRIP,
+                json=payload,
+                timeout=10
+            )
+            resp.raise_for_status()
+            print("✅ API Update Response:", resp.json())
         except Exception as e:
-            print("❌ Failed to send update:", e)
+            print(f"❌ Failed to send update: {e}")
 
     return total_matched_rows
 
 
-def handle_scrip_generation(driver, wait, session_data):
-    """
-    Iterate through schemes, call processing, and navigate back.
-    
-    NO CHANGES - Works exactly as before
-    """
-    print("\n--- Fetching Shipping Bill List from API ---")
-    payload = {"session_id": session_data["session_id"], "process_type": "SCRIP_GENERATION"}
-
+def handle_scrip_generation(driver, wait, session_data,api_client):
+    #Iterate through schemes, call processing, and navigate back.
+    payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
     try:
-        response = requests.post(API_SB_LIST, json=payload, timeout=10)
+        response = api_client.post(
+            API_SB_LIST,
+            json=payload,
+            timeout=10
+        )
         response.raise_for_status()
         sb_data = response.json().get("data")
     except Exception as e:
@@ -280,16 +533,9 @@ def handle_scrip_generation(driver, wait, session_data):
     if not sb_data or not sb_data.get("sb_no"):
         print("⚠️ No SB numbers received from API. Exiting early.")
         return
-
-    sb_numbers = set(sb_data["sb_no"])
-    port_code = sb_data.get("port_code", "N/A")
-    print(f"✅ Received {len(sb_numbers)} SB numbers for Port Code: {port_code}")
-
     # Navigate to Schemes List
-    print("\n🌐 Navigating to Scrip Generation page...")
     OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
     try:
-        print("⏳ Waiting for page overlay/loading screen to disappear...")
         wait.until(EC.invisibility_of_element_located((By.XPATH, OVERLAY_XPATH)))
         print("✅ Overlay is gone.")
     except TimeoutException:
@@ -338,31 +584,21 @@ def handle_scrip_generation(driver, wait, session_data):
         except Exception:
             scheme_name = f"Scheme {i + 1} (Name Unknown)"
 
-        print(f"\n--- PROCESSING SCHEME {scheme_index}: {scheme_name} ---")
-
         BUTTON_XPATH = f"{SCHEME_CARD_XPATH}[{scheme_index}]//button[normalize-space()='View Complete Details']"
-
         try:
             complete_detail_btn = driver.find_element(By.XPATH, BUTTON_XPATH)
             wait.until(EC.element_to_be_clickable((By.XPATH, BUTTON_XPATH)))
             complete_detail_btn.click()
-            print(f"✅ Clicked 'View Complete Details' for {scheme_name}.")
             time.sleep(3)
             driver.switch_to.window(driver.window_handles[-1])
 
-            matched_count = process_scheme_data(driver, wait, sb_data, scheme_name)
+            matched_count = process_scheme_data(driver, wait, sb_data, scheme_name,api_client)
 
             if matched_count > 0:
                 total_schemes_processed += 1
-
-            # Navigate back twice
-            print("Navigating back once (to Scheme Detail Overview)...")
             driver.back()
             time.sleep(2)
             wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH)))
-            print("✅ Returned to Scheme Detail Overview.")
-
-            print("Navigating back a second time (to Scheme List)...")
             driver.back()
             time.sleep(2)
 
@@ -379,34 +615,20 @@ def handle_scrip_generation(driver, wait, session_data):
                 pass
             break
 
-    print(f"\n--- SCHEME PROCESSING COMPLETE ---")
-    print(f"Total schemes processed and updated: {total_schemes_processed}")
 
-
-# ============================================================================
-# CHANGED: main() - Now accepts data parameter
-# ============================================================================
-def main(data=None):
-    """
-    Main automation logic.
-    """
-    print("🚀 Starting ICEGATE Scrip Automation...\n")
+def main(data=None,api_client=None):
+    #Main automation logic.
     driver = None
-        
     try:
         if data:
             print("✅ Received data from WebSocket trigger:")
             print(json.dumps(data, indent=2))
-            
             session_data = {
                 "session_id": data.get("session_id"),
                 "process_type": data.get("process_type")
             }
-            
-            # Get government website URL from data
             govt_website_url = data.get("govt_website_url", "https://foservices.icegate.gov.in/#/login")
-            
-        else:
+        else:#check this logic is needed or not.
             print("⚠️ No data provided. Running in manual test mode.")
             session_id = input("Enter session ID: ")
             process_type = input("Enter process type: ")
@@ -415,30 +637,14 @@ def main(data=None):
                 "session_id": session_id,
                 "process_type": process_type
             }
-        
-        # ========================================
-        # STEP 1: Fetch credentials from API FIRST
-        # ========================================
-        print("📡 Fetching credentials from backend...")
-        creds = fetch_credentials(session_data)
+        creds = fetch_credentials(session_data,api_client)
         if not creds:
             print("❌ Cannot continue without credentials.")
             raise Exception("Failed to fetch credentials")
-
         username = creds["credentials"]["username"]
         password = creds["credentials"]["password"]
-        
-        print(f"✅ Credentials fetched for user: {username}")
-        
-        # ========================================
-        # STEP 2: Configure Chrome with separate profile
-        # ========================================
-        print("🔧 Configuring Chrome options...")
-        
         chrome_opts = Options()
         chrome_opts.add_argument("--incognito")
-        
-        # Use separate user data directory to avoid conflicts
         import tempfile
         import os
         user_data_dir = os.path.join(tempfile.gettempdir(), f"selenium_chrome_{session_data['session_id']}")
@@ -452,73 +658,33 @@ def main(data=None):
         chrome_opts.add_argument("--disable-blink-features=AutomationControlled")
         chrome_opts.add_experimental_option("excludeSwitches", ["enable-automation"])
         chrome_opts.add_experimental_option('useAutomationExtension', False)
-        
         # Set page load strategy
         chrome_opts.page_load_strategy = 'eager'
-        
-        print("✅ Chrome options configured")
-        
-        # ========================================
-        # STEP 3: Initialize Chrome Driver
-        # ========================================
-        print("🚀 Initializing Chrome driver...")
-        
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
-            print("✅ Chrome driver initialized")
         except Exception as e:
-            print(f"⚠️ webdriver_manager failed: {e}")
-            print("🔄 Trying chromedriver_autoinstaller...")
             chromedriver_autoinstaller.install()
             driver = webdriver.Chrome(options=chrome_opts)
-            print("✅ Chrome driver initialized via chromedriver_autoinstaller")
-        
         driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 50)
-        
-        print(f"✅ Chrome instance started successfully")
-        
-        # ========================================
-        # STEP 4: Navigate to government website DIRECTLY
-        # ========================================
-        print(f"🌐 Navigating to: {govt_website_url}")
-        
         try:
             driver.get(govt_website_url)
-            print(f"✅ Navigation initiated")
-            
-            # Simple wait instead of JS checks
-            print("⏳ Waiting for page to load (10 seconds)...")
             time.sleep(10)
-            print("✅ Page should be loaded now")
-            
         except Exception as nav_error:
             print(f"⚠️ Navigation error: {nav_error}")
             print("⚠️ Continuing anyway...")
             time.sleep(5)
-        
-        # ========================================
-        # STEP 5: Login to IceGate
-        # ========================================
-        print("🔐 Starting login process...")
-        
-        # Wait for overlay to disappear
-        print("⏳ Checking for overlay...")
         OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
         try:
             WebDriverWait(driver, 10).until(
                 EC.invisibility_of_element_located((By.XPATH, OVERLAY_XPATH))
             )
-            print("✅ No overlay blocking")
         except TimeoutException:
             print("ℹ️ No overlay detected")
         except Exception as e:
             print(f"⚠️ Overlay check failed: {e}, continuing...")
-        
-        # Remove popup
-        print("⏳ Checking for popup...")
         try:
             popup = WebDriverWait(driver, 5).until(
                 EC.presence_of_element_located((By.ID, "ym-auto-pop-up-content"))
@@ -526,81 +692,51 @@ def main(data=None):
             try:
                 close_btn = popup.find_element(By.CSS_SELECTOR, ".close")
                 close_btn.click()
-                print("✅ Popup closed via button")
             except:
                 try:
                     driver.execute_script("arguments[0].remove();", popup)
-                    print("✅ Popup removed via JS")
                 except:
                     print("⚠️ Could not remove popup, continuing...")
         except TimeoutException:
             print("ℹ️ No popup to remove")
         except Exception as e:
             print(f"⚠️ Popup removal failed: {e}, continuing...")
-
-        # Wait for login form
-        print("⏳ Waiting for login form...")
         try:
             icegate_element = WebDriverWait(driver, 30).until(
                 EC.visibility_of_element_located((By.CSS_SELECTOR, "#icegateId"))
             )
-            print("✅ Login form is visible")
         except TimeoutException:
             print("❌ Login form not found after 30 seconds")
             raise Exception("Login form not found")
 
-        # Scroll login box into view
-        print("⏳ Ensuring login form is in view...")
         try:
             login_box = driver.find_element(By.CSS_SELECTOR, "#login-box")
             driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", login_box)
             time.sleep(1)
-            print("✅ Login form scrolled into view")
         except Exception as e:
             print(f"⚠️ Could not scroll: {e}, continuing...")
-
-        # Enter credentials
-        print("⏳ Entering credentials...")
         try:
             icegate_element.clear()
             icegate_element.send_keys(username)
-            print(f"✅ Entered username: {username}")
-
             password_field = driver.find_element(By.ID, "password")
             password_field.clear()
             password_field.send_keys(password)
-            print("✅ Entered password")
-
-            # Click login button
             login_btn = driver.find_element(By.CSS_SELECTOR, ".btn.login")
             login_btn.click()
-            print("🔑 Login button clicked")
-            
         except Exception as e:
             print(f"❌ Error entering credentials: {e}")
             raise
-
-        # Wait for dashboard
-        print("⏳ Waiting for dashboard to load...")
         time.sleep(8)
         
         try:
             WebDriverWait(driver, 30).until(
                 EC.visibility_of_element_located((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
             )
-            print("✅ Dashboard loaded successfully!")
         except TimeoutException:
             print("⚠️ Dashboard element not found, but continuing...")
             time.sleep(5)
-        
-        # ========================================
-        # STEP 6: Handle scrip generation
-        # ========================================
-        print("\n🚀 Starting scrip generation process...")
-        handle_scrip_generation(driver, wait, session_data)
-        
+        handle_scrip_generation(driver, wait, session_data,api_client)
         print("\n✅ Automation completed successfully!")
-
     except WebDriverException as e:
         print("❌ WebDriver Error:", e)
         raise
@@ -609,13 +745,11 @@ def main(data=None):
         raise
     finally:
         if driver:
-            print("\n🧹 Closing browser...")
             try:
                 driver.quit()
                 print("✅ Browser closed successfully.")
             except:
                 print("⚠️ Browser may have already closed")
-                
         # Clean up temporary user data directory
         try:
             import shutil
@@ -626,30 +760,13 @@ def main(data=None):
             pass
 
 
-# ============================================================================
-# CHANGED: run_second_icegate_automation() - Now accepts data parameter
-# ============================================================================
 def run_second_icegate_automation(data=None):
-    """
-    Callable function for desktop app.
-    
-    Args:
-        data (dict): Automation data from WebSocket trigger
-        
-    CHANGES:
-    - ✅ Now accepts 'data' parameter
-    - ✅ Passes data to main()
-    """
-    print("=" * 60)
     print("  🚀 SECOND ICEGATE AUTOMATION - STARTING")
-    print("=" * 60)
     
-    main(data)
+    api_client = get_api_client()
+    main(data,api_client)
     
-    print("=" * 60)
     print("  ✅ SECOND ICEGATE AUTOMATION - COMPLETED")
-    print("=" * 60)
-
-
+    
 if __name__ == "__main__":
     run_second_icegate_automation()
