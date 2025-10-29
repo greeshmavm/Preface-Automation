@@ -11,3 +11,5 @@ Auto_folder/__pycache__/
 build/
 dist/
 *.egg-info/
+/AutomationApp-Windows.zip
+/AutomationDesktopApp.spec
