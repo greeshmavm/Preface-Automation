@@ -68,6 +68,9 @@ class AuthManager:
         Refresh the access token using refresh token
         Returns: (success: bool, message: str)
         """
+        if self.is_token_valid():
+            return True, "Token is still valid, no refresh needed"
+        
         if not self.refresh_token:
             return False, "No refresh token available"
         

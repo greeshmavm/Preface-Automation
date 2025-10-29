@@ -669,13 +669,26 @@ def main(data=None,api_client=None):
         driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 50)
-        try:
-            driver.get(govt_website_url)
-            time.sleep(10)
-        except Exception as nav_error:
-            print(f"⚠️ Navigation error: {nav_error}")
-            print("⚠️ Continuing anyway...")
-            time.sleep(5)
+        MAX_NAV_RETRIES = 3
+        page_loaded = False
+        for attempt in range(MAX_NAV_RETRIES):
+            try:
+                print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
+                driver.get(govt_website_url)
+                time.sleep(5)
+                print("✅ Page loaded successfully")
+                page_loaded = True
+                break  # Exit loop if successful
+            except Exception as nav_error:
+                print(f"⚠️ Navigation error on attempt {attempt + 1}: {nav_error}")
+                if attempt < MAX_NAV_RETRIES - 1:
+                    print(f"🔄 Retrying in 3 seconds...")
+                    time.sleep(3)
+                else:
+                    print("❌ Failed to load page after all retries")
+
+        if not page_loaded:
+            raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
         OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
         try:
             WebDriverWait(driver, 10).until(

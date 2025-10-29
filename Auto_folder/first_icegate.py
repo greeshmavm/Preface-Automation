@@ -542,16 +542,29 @@ def main_automation_logic(data=None,api_client=None):
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)
         print(f"🌐 Navigating to: {govt_website_url}")
-        
-        try:
-            driver.get(govt_website_url)
-            WebDriverWait(driver, 15).until(
-                lambda d: d.execute_script('return document.readyState') == 'complete'
-            )
-            print("✅ Page loaded successfully")
-        except Exception as nav_error:
-            print(f"⚠️ Navigation error: {nav_error}")
-            print("⚠️ Continuing anyway...")
+        # Retry logic for page navigation
+        MAX_NAV_RETRIES = 3
+        page_loaded = False
+        for attempt in range(MAX_NAV_RETRIES):
+            try:
+                print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
+                driver.get(govt_website_url)
+                WebDriverWait(driver, 15).until(
+                    lambda d: d.execute_script('return document.readyState') == 'complete'
+                )
+                print("✅ Page loaded successfully")
+                page_loaded = True
+                break  
+            except Exception as nav_error:
+                print(f"⚠️ Navigation error on attempt {attempt + 1}: {nav_error}")
+                if attempt < MAX_NAV_RETRIES - 1:
+                    print(f"🔄 Retrying in 3 seconds...")
+                    time.sleep(3)
+                else:
+                    print("❌ Failed to load page after all retries")
+
+        if not page_loaded:
+            raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
         OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
         try:
             overlay_elements = driver.find_elements(By.XPATH, OVERLAY_XPATH)
