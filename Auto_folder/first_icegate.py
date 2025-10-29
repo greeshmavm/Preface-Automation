@@ -18,7 +18,7 @@ import chromedriver_autoinstaller
 from Auto_folder.api_client import get_api_client
 from desktop_app.config import API_SESSION_DATA
 chromedriver_autoinstaller.install()
-API_SUBMIT_DATA = "/api/v1/reconciliation/automation/submit/data"
+API_SUBMIT_DATA = "api/v1/reconciliation/automation/submit/data"
 
 def fetch_credentials(session_data,api_client):
     """ Fetch login credentials from backend API. """

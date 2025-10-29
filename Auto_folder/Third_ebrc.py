@@ -21,8 +21,8 @@ from desktop_app.config import API_SESSION_DATA,EXPECTED_CAPTCHA_LENGTH
 from Auto_folder.api_client import get_api_client
 chromedriver_autoinstaller.install()
 # API endpoints
-API_SESSION_BRC = "/api/v1/reconciliation/shipping/bill/list/brc"
-API_SUBMIT_DGFT = "/api/v1/reconciliation/dgft/details/update"
+API_SESSION_BRC = "api/v1/reconciliation/shipping/bill/list/brc"
+API_SUBMIT_DGFT = "api/v1/reconciliation/dgft/details/update"
 
 def setup_tesseract():
     """ Auto-configure Tesseract path based on operating system """
