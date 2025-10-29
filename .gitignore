@@ -11,3 +11,6 @@ Auto_folder/__pycache__/
 build/
 dist/
 *.egg-info/
+build_env/
+/AutomationApp-Linux.tar.gz
+/AutomationDesktopApp.spec

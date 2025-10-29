@@ -7,7 +7,7 @@ from pathlib import Path
 # BACKEND_WS_URL = "ws://192.168.1.33:8000"
 # FRONTEND_URL = "http://192.168.1.14:3000"
 BACKEND_URL = "https://apistaging.prefaceventure.technology/" 
-BACKEND_WS_URL = "wss://apistaging.prefaceventure.technology/"
+BACKEND_WS_URL = "wss://apistaging.prefaceventure.technology"
 FRONTEND_URL = "https://adminstaging.prefaceventure.technology/"
 
 # App Configuration
