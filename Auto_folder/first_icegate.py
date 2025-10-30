@@ -460,12 +460,18 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
     print("="*60)
 
 
-def main_automation_logic(data=None,api_client=None):
+def main_automation_logic(data=None,api_client=None,ui_callback=None):
     """
     Main automation logic - simplified without JS checks.
     """
     driver = None
-    
+    # def update_ui(message, level="info"):
+    #     """Safely update UI if callback is provided"""
+    #     if ui_callback:
+    #         try:
+    #             ui_callback(message, level)
+    #         except Exception as e:
+    #             print(f"⚠️ UI update failed: {e}")
     try:
         if data:
             print("✅ Received data from WebSocket trigger:")
@@ -662,10 +668,10 @@ def main_automation_logic(data=None,api_client=None):
             pass
 
 
-def run_first_icegate_automation(data=None):
+def run_first_icegate_automation(data=None,ui_callback=None):
     try:
         api_client = get_api_client()
-        main_automation_logic(data, api_client)
+        main_automation_logic(data, api_client,ui_callback)
         
     except Exception as e:
         print(f"❌ Automation failed: {e}")
