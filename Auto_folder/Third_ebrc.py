@@ -20,9 +20,8 @@ import chromedriver_autoinstaller
 from desktop_app.config import API_SESSION_DATA,EXPECTED_CAPTCHA_LENGTH
 from Auto_folder.api_client import get_api_client
 chromedriver_autoinstaller.install()
-# API endpoints
-API_SESSION_BRC = "/api/v1/reconciliation/shipping/bill/list/brc"
-API_SUBMIT_DGFT = "/api/v1/reconciliation/dgft/details/update"
+API_SESSION_BRC = "api/v1/reconciliation/shipping/bill/list/brc"
+API_SUBMIT_DGFT = "api/v1/reconciliation/dgft/details/update"
 
 def setup_tesseract():
     """ Auto-configure Tesseract path based on operating system """
@@ -80,14 +79,10 @@ def setup_tesseract():
     
     return True
 
-# Initialize Tesseract on import
 import os
 setup_tesseract()
 
-# Captcha configuration
-
 def fetch_credentials(session_data,api_client):
-    """ Fetch login credentials from backend API. """
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
     try:
         response = api_client.post(
@@ -222,69 +217,102 @@ def extract_ebrc_details(driver, wait):
     """Extract data from the View eBRC table."""
     ebrc_records = []
     table_container_xpath = "//div[@id='div_eBRCTable']"
+    next_button_xpaths = [
+        "//li[@id='eBRCTable_next' and not(contains(@class,'disabled'))]/a",
+        "//li[contains(@class, 'paginate_button') and contains(@class,'next') and not(contains(@class,'disabled'))]/a",
+        "//a[text()='Next' and contains(@class,'page-link')]",
+        "//a[contains(@aria-controls,'eBRCTable') and text()='Next']",
+        "//li[@id='eBRCTable_next']//a[contains(text(),'Next')]"
+    ]
     try:
         WebDriverWait(driver, 20).until(
             EC.visibility_of_element_located((By.XPATH, table_container_xpath))
         )
-        data_rows = WebDriverWait(driver, 10).until(
+        page  =1
+        while True:
+            print(f"\n Extracting eBRC table -page{page}")
+            data_rows = WebDriverWait(driver, 10).until(
             EC.presence_of_all_elements_located((By.XPATH, f"{table_container_xpath}//tbody/tr"))
-        )
-        print(f"Total rows found: {len(data_rows)}")
-        if not data_rows:
-            print("⚠️ No <tr> elements found in tbody. Assuming no records.")
-            return []
+            )
+            print(f"Total rows found: {len(data_rows)}")
+            if not data_rows:
+                print("⚠️ No <tr> elements found in tbody. Assuming no records.")
+                break
 
-        if len(data_rows) == 1:
-            try:
-                data_rows[0].find_element(By.XPATH, ".//td[normalize-space()='No matching records found']")
-                print("⚠️ eBRC table contains the 'No matching records found' message.")
-                return []
-            except NoSuchElementException:
-                pass
-
-        for row in data_rows:
-            try:
-                cols = row.find_elements(By.TAG_NAME, "td")
-
-                if len(cols) < 6:
-                    continue
-                if 'Bank Realisation Number' in cols[0].text:
-                    continue
-
-                brc_no = cols[0].text.strip()
-                brc_date_issue = cols[1].text.strip()
-                value_text = cols[3].text.strip().replace(',', '')
-
+            if len(data_rows) == 1:
                 try:
-                    fob_value = float(value_text)
-                    realized_value = fob_value
-                except ValueError:
-                    fob_value = 0.0
-                    realized_value = 0.0
+                    data_rows[0].find_element(By.XPATH, ".//td[normalize-space()='No matching records found']")
+                    print("⚠️ eBRC table contains the 'No matching records found' message.")
+                    break
+                except NoSuchElementException:
+                    pass
 
-                sb_no = cols[5].text.strip()
-                brc_id = cols[4].text.strip()
+            for row in data_rows:
+                try:
+                    cols = row.find_elements(By.TAG_NAME, "td")
 
-                record = {
-                    "sb_no": sb_no,
-                    "fob": fob_value,
-                    "brc_no": brc_no,
-                    "brc_date": brc_date_issue,
-                    "brc_realised_value": realized_value,
-                    "ifsc_code": "",
-                    "brc_id": brc_id,
-                }
-                ebrc_records.append(record)
+                    if len(cols) < 6:
+                        continue
+                    if 'Bank Realisation Number' in cols[0].text:
+                        continue
 
-            except Exception as row_e:
-                print(f"⚠️ Error extracting data from a row: {row_e}")
-                continue
+                    brc_no = cols[0].text.strip()
+                    brc_date_issue = cols[1].text.strip()
+                    value_text = cols[3].text.strip().replace(',', '')
 
+                    try:
+                        fob_value = float(value_text)
+                        realized_value = fob_value
+                    except ValueError:
+                        fob_value = 0.0
+                        realized_value = 0.0
+
+                    sb_no = cols[5].text.strip()
+                    brc_id = cols[4].text.strip()
+
+                    record = {
+                        "sb_no": sb_no,
+                        "fob": fob_value,
+                        "brc_no": brc_no,
+                        "brc_date": brc_date_issue,
+                        "brc_realised_value": realized_value,
+                        "ifsc_code": "",
+                        "brc_id": brc_id,
+                    }
+                    ebrc_records.append(record)
+
+                except Exception as row_e:
+                    print(f"⚠️ Error extracting data from a row: {row_e}")
+                    continue
+# --------------------
+# PAGINATION HANDLING 
+# -------------------
+            next_button = None
+            for xpath in next_button_xpaths:
+                try:
+                    next_button = driver.find_element(By.XPATH, xpath)
+                    if next_button.is_displayed() and next_button.is_enabled():
+                        break
+                except NoSuchElementException:
+                    continue
+
+            if not next_button:
+                print("✅ No active 'Next' button found — reached the last page.")
+                break
+
+            try:
+                driver.execute_script("arguments[0].click();", next_button)
+                print("➡️  Clicked Next Page.")
+                WebDriverWait(driver, 10).until(EC.staleness_of(data_rows[0]))
+                time.sleep(2)
+                page += 1
+            except Exception as e:
+                print(f"⚠️ Pagination navigation failed: {e}")
+                break
     except TimeoutException:
         print("⚠️ Failed to find the eBRC details table (Timeout).")
     except Exception as e:
         print(f"❌ Unhandled error during eBRC extraction: {e}")
-
     return ebrc_records
 
 
@@ -347,58 +375,93 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records,api_c
     except Exception as e:
         print(f"❌ Error while clicking search button: {e}")
         return
+    next_button_xpaths = [
+        "//li[@id='billRepositoryTable_next' and not(contains(@class,'disabled'))]/a",
+        "//li[contains(@class, 'paginate_button') and contains(@class,'next') and not(contains(@class,'disabled'))]/a",
+        "//a[text()='Next' and contains(@class,'page-link')]",
+        "//a[contains(@aria-controls,'billRepositoryTable') and text()='Next']",
+        "//li[@id='billRepositoryTable_next']//a[contains(text(),'Next')]"
+    ]
+
+    page = 1
+    while True:
+        print(f"\n📄 Processing Bill Repository Table - Page {page}")
 
     # Iterate through results
-    for sb_no in sb_list:
-        try:
-            sb_link_xpath = f"//tbody//a[normalize-space()='{sb_no}']"
-            sb_link = WebDriverWait(driver, 20).until(EC.element_to_be_clickable((By.XPATH, sb_link_xpath)))
-            sb_row_xpath = f"{sb_link_xpath}/ancestor::tr[1]"
-
-            driver.execute_script("arguments[0].click();", sb_link)
-            view_ebrc_link_xpath = f"{sb_row_xpath}/following-sibling::tr//a[contains(@onclick, 'viewEbrcForSB') and normalize-space()='View eBRC']"
-            view_ebrc_clicked = False
-
+        for sb_no in sb_list:
             try:
-                view_ebrc_link = WebDriverWait(driver, 10).until(
-                    EC.element_to_be_clickable((By.XPATH, view_ebrc_link_xpath)))
-                driver.execute_script("arguments[0].click();", view_ebrc_link)
-                view_ebrc_clicked = True
-            except Exception as click_e:
-                print(f"   [WARN] View eBRC link click failed: {click_e}.")
-            if not view_ebrc_clicked:
-                raise TimeoutException(f"Failed to locate and click 'View eBRC' for {sb_no}.")
+                sb_link_xpath = f"//tbody//a[normalize-space()='{sb_no}']"
+                sb_link = WebDriverWait(driver, 20).until(EC.element_to_be_clickable((By.XPATH, sb_link_xpath)))
+                sb_row_xpath = f"{sb_link_xpath}/ancestor::tr[1]"
 
-            second_child_div_xpath = "//div[@id='div_eBRCTable']/div[2]"
-            try:
-                second_child_div = WebDriverWait(driver, 5).until(
-                    EC.presence_of_element_located((By.XPATH, second_child_div_xpath))
-                )
-                driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", second_child_div)
-                time.sleep(1)
-            except TimeoutException:
-                pass
+                driver.execute_script("arguments[0].click();", sb_link)
+                view_ebrc_link_xpath = f"{sb_row_xpath}/following-sibling::tr//a[contains(@onclick, 'viewEbrcForSB') and normalize-space()='View eBRC']"
+                view_ebrc_clicked = False
+
+                try:
+                    view_ebrc_link = WebDriverWait(driver, 10).until(
+                        EC.element_to_be_clickable((By.XPATH, view_ebrc_link_xpath)))
+                    driver.execute_script("arguments[0].click();", view_ebrc_link)
+                    view_ebrc_clicked = True
+                except Exception as click_e:
+                    print(f"   [WARN] View eBRC link click failed: {click_e}.")
+                if not view_ebrc_clicked:
+                    raise TimeoutException(f"Failed to locate and click 'View eBRC' for {sb_no}.")
+
+                second_child_div_xpath = "//div[@id='div_eBRCTable']/div[2]"
+                try:
+                    second_child_div = WebDriverWait(driver, 5).until(
+                        EC.presence_of_element_located((By.XPATH, second_child_div_xpath))
+                    )
+                    driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", second_child_div)
+                    time.sleep(1)
+                except TimeoutException:
+                 pass
 
             # Extract Data
-            ebrc_records = extract_ebrc_details(driver, wait)
-            all_dgft_records.extend(ebrc_records)
-            try:
-                modal_close_xpath = "//button[contains(@onclick, 'fn_close') or contains(text(), 'Close')] | //button[@class='close'] | //span[@aria-hidden='true' and text()='×']"
-                modal_close_btn = WebDriverWait(driver, 10).until(
-                    EC.element_to_be_clickable((By.XPATH, modal_close_xpath)))
-                driver.execute_script("arguments[0].click();", modal_close_btn)
-                time.sleep(2)
+                ebrc_records = extract_ebrc_details(driver, wait)
+                all_dgft_records.extend(ebrc_records)
+                try:
+                    modal_close_xpath = "//button[contains(@onclick, 'fn_close') or contains(text(), 'Close')] | //button[@class='close'] | //span[@aria-hidden='true' and text()='×']"
+                    modal_close_btn = WebDriverWait(driver, 10).until(
+                        EC.element_to_be_clickable((By.XPATH, modal_close_xpath)))
+                    driver.execute_script("arguments[0].click();", modal_close_btn)
+                    time.sleep(2)
+                except TimeoutException:
+                    print("   [WARN] Could not find modal close button. Assuming details were inline or self-closed.")
+                except Exception as close_e:
+                    print(f"   [WARN] Error during modal close attempt: {close_e}")
             except TimeoutException:
-                print("   [WARN] Could not find modal close button. Assuming details were inline or self-closed.")
-            except Exception as close_e:
-                print(f"   [WARN] Error during modal close attempt: {close_e}")
-        except TimeoutException:
-            print(
-                f"\n   [SKIP-TIMEOUT] Shipping Bill link for {sb_no} not found or View eBRC link didn't appear in time.")
-        except NoSuchElementException:
-            print(f"   [WARN-NO-ELEMENT] Link or child row element was missing for SB {sb_no}.")
+                print(
+                    f"\n   [SKIP-TIMEOUT] Shipping Bill link for {sb_no} not found or View eBRC link didn't appear in time.")
+            except NoSuchElementException:
+                print(f"   [WARN-NO-ELEMENT] Link or child row element was missing for SB {sb_no}.")
+            except Exception as e:
+                print(f"   [CRITICAL-ERROR] General error processing SB {sb_no}: {e}")
+        next_button = None
+        for xpath in next_button_xpaths:
+            try:
+                next_button = driver.find_element(By.XPATH, xpath)
+                if next_button.is_displayed() and next_button.is_enabled():
+                    break
+            except NoSuchElementException:
+                continue
+
+        if not next_button:
+            print("✅ No active 'Next' button found — reached the last page of bills.")
+            break
+
+        try:
+            driver.execute_script("arguments[0].click();", next_button)
+            print("➡️  Clicked Next Page in Bill Repository.")
+            WebDriverWait(driver, 10).until(
+                EC.staleness_of(driver.find_element(By.XPATH, "//table[@id='billRepositoryTable']/tbody/tr[1]"))
+            )
+            time.sleep(2)
+            page += 1
         except Exception as e:
-            print(f"   [CRITICAL-ERROR] General error processing SB {sb_no}: {e}")
+            print(f"⚠️ Pagination navigation failed: {e}")
+            break
 
 
 def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
@@ -697,7 +760,6 @@ def main(data=None,api_client=None):
                 print("✅ Browser closed successfully.")
             except:
                 print("⚠️ Browser may have already closed")
-        # Clean up temporary user data directory
         try:
             import shutil
             if 'user_data_dir' in locals() and os.path.exists(user_data_dir):
@@ -708,13 +770,11 @@ def main(data=None,api_client=None):
 
 
 def run_third_ebrc_automation(data=None):
-    """Callable function for desktop app."""
     print("  🚀 THIRD DGFT AUTOMATION - STARTING")
-    
     api_client = get_api_client()
     main(data,api_client)
-    
     print("  ✅ THIRD DGFT AUTOMATION - COMPLETED")
+
 
 if __name__ == "__main__":
     run_third_ebrc_automation()

@@ -148,55 +148,6 @@ class AuthenticatedAPIClient:
             print(f"❌ GET request failed: {e}")
             raise
     
-    def put(self, endpoint, json=None, data=None, timeout=10, **kwargs):
-        """Make an authenticated PUT request"""
-        url = f"{BACKEND_URL}{endpoint}"
-        headers = self._get_headers()
-        
-        try:
-            response = self.session.put(
-                url,
-                json=json,
-                data=data,
-                headers=headers,
-                timeout=timeout,
-                **kwargs
-            )
-            
-            if response.status_code == 401:
-                success, _ = self.auth_manager.refresh_access_token()
-                if success:
-                    headers = self._get_headers()
-                    response = self.session.put(
-                        url, json=json, data=data, headers=headers, timeout=timeout, **kwargs
-                    )
-            
-            return response
-            
-        except requests.exceptions.RequestException as e:
-            print(f"❌ PUT request failed: {e}")
-            raise
-    
-    def delete(self, endpoint, timeout=10, **kwargs):
-        """Make an authenticated DELETE request"""
-        url = f"{BACKEND_URL}{endpoint}"
-        headers = self._get_headers()
-        
-        try:
-            response = self.session.delete(url, headers=headers, timeout=timeout, **kwargs)
-            
-            if response.status_code == 401:
-                success, _ = self.auth_manager.refresh_access_token()
-                if success:
-                    headers = self._get_headers()
-                    response = self.session.delete(url, headers=headers, timeout=timeout, **kwargs)
-            
-            return response
-            
-        except requests.exceptions.RequestException as e:
-            print(f"❌ DELETE request failed: {e}")
-            raise
-
 
 # Singleton instance - reuse across automation
 _api_client_instance = None

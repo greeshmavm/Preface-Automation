@@ -3,6 +3,7 @@ Authentication Manager - Handles login, token storage, and refresh
 """
 import json
 import requests
+import jwt
 from pathlib import Path
 from datetime import datetime, timedelta
 from desktop_app.config import BACKEND_URL, CREDENTIALS_FILE, API_LOGIN, API_TOKEN_REFRESH
@@ -18,12 +19,32 @@ class AuthManager:
         
         # Try to load saved credentials
         self.load_saved_credentials()
-    
+        
+        
+    def _parse_token_expiry(self, token):
+        try:
+            # verify_signature=False because we trust tokens from our backend
+            decoded = jwt.decode(token, options={"verify_signature": False})
+            # JWT 'exp' claim is in Unix timestamp (seconds since epoch)
+            exp_timestamp = decoded.get('exp')
+            
+            if exp_timestamp:
+                expiry = datetime.fromtimestamp(exp_timestamp)
+                print(f"✓ Token expires at: {expiry.strftime('%Y-%m-%d %H:%M:%S')}")
+                return expiry
+            else:
+                print("⚠ Token does not contain 'exp' claim")
+                return None
+                
+        except jwt.DecodeError as e:
+            print(f"⚠ Failed to decode JWT token: {e}")
+            return None
+        except Exception as e:
+            print(f"⚠ Error parsing token expiry: {e}")
+            return None
+        
+        
     def login(self, username, password):
-        """
-        Login to backend and get JWT tokens
-        Returns: (success: bool, message: str)
-        """
         try:
             response = requests.post(
                 f"{BACKEND_URL}{API_LOGIN}",
@@ -37,10 +58,10 @@ class AuthManager:
                 self.refresh_token = data['refresh']
                 self.username = username
                 
-                # Token expires in 2 hours (from your settings)
-                self.token_expiry = datetime.now() + timedelta(hours=2)
-                
-                # Save credentials for auto-login
+                self.token_expiry = self._parse_token_expiry(self.access_token)
+                if self.token_expiry is None:
+                    print("⚠ Using fallback expiry: 2 hours")
+                    self.token_expiry = datetime.now() + timedelta(hours=2)
                 self.save_credentials()
                 
                 return True, "Login successful"
@@ -57,17 +78,21 @@ class AuthManager:
         except Exception as e:
             return False, f"Unexpected error: {str(e)}"
     
-    def is_token_valid(self):
-        """Check if current access token is still valid"""
+    def is_token_valid(self, buffer_seconds=60):
+        """
+        Check if current access token is still valid
+        Args:
+            buffer_seconds: Refresh token X seconds before expiry (default 60)
+                        This prevents using a token that expires mid-request
+        """
         if not self.access_token or not self.token_expiry:
             return False
-        return datetime.now() < self.token_expiry
+        
+        # Add buffer: refresh 60 seconds before actual expiry
+        buffer = timedelta(seconds=buffer_seconds)
+        return datetime.now() < (self.token_expiry - buffer)
     
     def refresh_access_token(self):
-        """
-        Refresh the access token using refresh token
-        Returns: (success: bool, message: str)
-        """
         if self.is_token_valid():
             return True, "Token is still valid, no refresh needed"
         
@@ -84,9 +109,15 @@ class AuthManager:
             if response.status_code == 200:
                 data = response.json()
                 self.access_token = data['token']
-                self.token_expiry = datetime.now() + timedelta(hours=2)
+                self.token_expiry = self._parse_token_expiry(self.access_token)
+                if self.token_expiry is None:
+                    print("⚠ Using fallback expiry: 2 hours")
+                    self.token_expiry = datetime.now() + timedelta(hours=2)
                 self.save_credentials()
                 return True, "Token refreshed"
+            elif response.status_code == 401:
+                self.logout()  
+                return False, "Refresh token expired. Please login again."
             else:
                 return False, "Token refresh failed. Please login again."
                 
@@ -94,18 +125,12 @@ class AuthManager:
             return False, f"Token refresh error: {str(e)}"
     
     def ensure_valid_token(self):
-        """
-        Ensure we have a valid token, refresh if needed
-        Returns: (success: bool, message: str)
-        """
         if self.is_token_valid():
             return True, "Token is valid"
         
-        # Try to refresh
         return self.refresh_access_token()
     
     def save_credentials(self):
-        """Save credentials to file for auto-login"""
         try:
             data = {
                 'access_token': self.access_token,
@@ -121,7 +146,6 @@ class AuthManager:
             print(f"Failed to save credentials: {e}")
     
     def load_saved_credentials(self):
-        """Load saved credentials from file"""
         try:
             if CREDENTIALS_FILE.exists():
                 with open(CREDENTIALS_FILE, 'r') as f:
@@ -139,7 +163,6 @@ class AuthManager:
             print(f"Failed to load credentials: {e}")
     
     def logout(self):
-        """Clear all credentials"""
         self.access_token = None
         self.refresh_token = None
         self.token_expiry = None
