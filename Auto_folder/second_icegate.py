@@ -632,7 +632,7 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             break
 
 
-def main(data=None,api_client=None):
+def main(data=None,api_client=None,ui_callback=None):
     #Main automation logic.
     driver = None
     try:
@@ -789,11 +789,11 @@ def main(data=None,api_client=None):
             pass
 
 
-def run_second_icegate_automation(data=None):
+def run_second_icegate_automation(data=None,ui_callback=None):
     print("  🚀 SECOND ICEGATE AUTOMATION - STARTING")
     
     api_client = get_api_client()
-    main(data,api_client)
+    main(data,api_client,ui_callback)
     
     print("  ✅ SECOND ICEGATE AUTOMATION - COMPLETED")
     

@@ -313,6 +313,7 @@ def extract_ebrc_details(driver, wait):
         print("⚠️ Failed to find the eBRC details table (Timeout).")
     except Exception as e:
         print(f"❌ Unhandled error during eBRC extraction: {e}")
+    print("ebrc_records:",ebrc_records)
     return ebrc_records
 
 
@@ -508,6 +509,7 @@ def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
 def submit_dgft_data(session_data, dgft_records_list, iec_number,api_client):
     """Submit the final extracted DGFT data to the backend API."""
     cleaned_records = []
+    print("dgft_records_list:",dgft_records_list)
     for record in dgft_records_list:
         try:
             brc_date_formatted = datetime.strptime(record.get("brc_date", ""), "%d/%m/%Y").strftime("%Y-%m-%d")
@@ -524,7 +526,7 @@ def submit_dgft_data(session_data, dgft_records_list, iec_number,api_client):
             "ifsc_code": record.get("ifsc_code") or None,
         }
         cleaned_records.append(cleaned_record)
-
+    print("cleaned_records:",cleaned_records)
     # Group by sb_no
     grouped_data = defaultdict(list)
     for record in cleaned_records:
@@ -538,7 +540,7 @@ def submit_dgft_data(session_data, dgft_records_list, iec_number,api_client):
                 "ifsc_code": record.get("ifsc_code"),
             }
             grouped_data[sb_no].append(brc_data)
-
+    print("grouped_data:",grouped_data)
     final_dgft_records = []
     for sb_no, brc_list in grouped_data.items():
         final_dgft_records.append({
@@ -552,6 +554,7 @@ def submit_dgft_data(session_data, dgft_records_list, iec_number,api_client):
         "iec_code": iec_number,
         "dgft_records": final_dgft_records
     }
+    print("final_payload:",final_payload)
     try:
         response = api_client.post(
             API_SUBMIT_DGFT,
@@ -577,10 +580,17 @@ def submit_dgft_data(session_data, dgft_records_list, iec_number,api_client):
         return 0
 
 
-def main(data=None,api_client=None):
+def main(data=None,api_client=None,ui_callback=None):
     """ Main DGFT automation logic."""
     driver = None
     all_extracted_records = []
+    def update_ui(message, level="info"):
+        """Safely update UI if callback is provided"""
+        if ui_callback:
+            try:
+                ui_callback(message, level)
+            except Exception as e:
+                print(f"⚠️ UI update failed: {e}")
     try:
         if data:
             print("✅ Received data from WebSocket trigger:")
@@ -733,14 +743,18 @@ def main(data=None,api_client=None):
             print(f"Total Records Extracted: {len(all_extracted_records)}")
             print(f"{'='*60}")
             if all_extracted_records:
+                print("all_extracted_records:",all_extracted_records)
                 submit_dgft_data(session_data, all_extracted_records, iec_number,api_client)
                 print("✅ Data submission complete!")
             else:
-                print("\n⚠️ No eBRC records were extracted to submit.")
+                error_message = "⚠️ No eBRC records find in DGFT."
+                print(f"\n{error_message}")
                 print("Possible reasons:")
                 print("  • No matching records in the date range")
                 print("  • Shipping bills not found")
                 print("  • Network/website issues")
+                # Update UI with the warning
+                update_ui(error_message, "warning")
 
         else:
             print("❌ DGFT login failed or captcha not completed.")
@@ -769,10 +783,10 @@ def main(data=None,api_client=None):
             pass
 
 
-def run_third_ebrc_automation(data=None):
+def run_third_ebrc_automation(data=None,ui_callback=None):
     print("  🚀 THIRD DGFT AUTOMATION - STARTING")
     api_client = get_api_client()
-    main(data,api_client)
+    main(data, api_client, ui_callback)
     print("  ✅ THIRD DGFT AUTOMATION - COMPLETED")
 
 

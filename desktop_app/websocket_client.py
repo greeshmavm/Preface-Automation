@@ -118,20 +118,27 @@ class WebSocketClient:
             from Auto_folder.second_icegate import run_second_icegate_automation
             from Auto_folder.Third_ebrc import run_third_ebrc_automation
             from Auto_folder.api_client import get_api_client
-            api_client = get_api_client(self.auth_manager) 
+            api_client = get_api_client(self.auth_manager)
+            
+            # Create UI update callback (synchronous, thread-safe)
+            def ui_update_callback(message, level="info"):
+                """Thread-safe UI update callback for automation scripts"""
+                # Directly call UI manager - it handles thread safety internally
+                self.ui_manager.update_status(message, level)
+            
             # Run automation in executor (blocking operations)
             loop = asyncio.get_event_loop()
-            if  process_type == 'session_generation':
+            if process_type == 'session_generation':
                 self.ui_manager.update_status("▶ Running ICEGATE Step 1", "info")
-                await loop.run_in_executor(None, run_first_icegate_automation, data)
+                await loop.run_in_executor(None, run_first_icegate_automation, data, ui_update_callback)
                 
             elif process_type == 'SCRIP_GENERATION':
                 self.ui_manager.update_status("▶ Running ICEGATE Step 2", "info")
-                await loop.run_in_executor(None, run_second_icegate_automation, data)
+                await loop.run_in_executor(None, run_second_icegate_automation, data, ui_update_callback)
                 
             elif process_type == 'PROCESS_BRC':
                 self.ui_manager.update_status("▶ Running DGFT Automation", "info")
-                await loop.run_in_executor(None, run_third_ebrc_automation, data)
+                await loop.run_in_executor(None, run_third_ebrc_automation, data, ui_update_callback)
             
             else:
                 raise Exception(f"Unknown process type: {process_type}")
