@@ -56,13 +56,29 @@ def login_to_icegate(driver, wait, username, password):
     #Force auto-login into ICEGATE.
     driver.switch_to.window(driver.window_handles[-1])
     driver.refresh()
+    # try:
+    #     popup = WebDriverWait(driver, 5).until(
+    #         EC.presence_of_element_located((By.ID, "ym-auto-pop-up-content"))
+    #     )
+    #     driver.execute_script("arguments[0].remove();", popup)
+    # except TimeoutException:
+    #     pass
     try:
-        popup = WebDriverWait(driver, 5).until(
-            EC.presence_of_element_located((By.ID, "ym-auto-pop-up-content"))
-        )
-        driver.execute_script("arguments[0].remove();", popup)
-    except TimeoutException:
-        pass
+        popup_elements = driver.find_elements(By.ID, "ym-auto-pop-up-content")
+        if popup_elements and popup_elements[0].is_displayed():
+            print("⏳ Popup detected, closing it...")
+            popup = popup_elements[0]
+            try:
+                close_btn = popup.find_element(By.CSS_SELECTOR, ".close")
+                close_btn.click()
+                print("✅ Popup closed via button")
+            except:
+                driver.execute_script("arguments[0].remove();", popup)
+                print("✅ Popup removed via JS")
+        else:
+            print("✅ No popup present")
+    except Exception as e:
+        print(f"⚠️ Popup handling failed: {e}, continuing...")
 
     try:
         icegate_input = WebDriverWait(driver, 20).until(
@@ -77,7 +93,7 @@ def login_to_icegate(driver, wait, username, password):
         pwd_input.send_keys(password)
         login_btn = driver.find_element(By.CSS_SELECTOR, ".btn.login")
         login_btn.click()
-        time.sleep(6)
+        time.sleep(2)
         print("✅ Login successful (assumed after wait).")
     except Exception as e:
         print(f"❌ [LOGIN ERROR] Could not login: {e}")
@@ -238,7 +254,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
             if next_button.is_enabled():
                 driver.execute_script("arguments[0].click();", next_button)
                 page_counter += 1
-                time.sleep(4)
+                time.sleep(2)
             else:
                 break
         except Exception:
@@ -589,7 +605,7 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             complete_detail_btn = driver.find_element(By.XPATH, BUTTON_XPATH)
             wait.until(EC.element_to_be_clickable((By.XPATH, BUTTON_XPATH)))
             complete_detail_btn.click()
-            time.sleep(3)
+            time.sleep(1)
             driver.switch_to.window(driver.window_handles[-1])
 
             matched_count = process_scheme_data(driver, wait, sb_data, scheme_name,api_client)
@@ -597,10 +613,10 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             if matched_count > 0:
                 total_schemes_processed += 1
             driver.back()
-            time.sleep(2)
+            time.sleep(1)
             wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH)))
             driver.back()
-            time.sleep(2)
+            time.sleep(1)
 
             wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_CONTAINER_XPATH)))
             print(f"✅ Successfully returned to Scheme List for next iteration.")
@@ -675,7 +691,7 @@ def main(data=None,api_client=None):
             try:
                 print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
                 driver.get(govt_website_url)
-                time.sleep(5)
+                time.sleep(2)
                 print("✅ Page loaded successfully")
                 page_loaded = True
                 break  # Exit loop if successful
@@ -739,7 +755,7 @@ def main(data=None,api_client=None):
         except Exception as e:
             print(f"❌ Error entering credentials: {e}")
             raise
-        time.sleep(8)
+        time.sleep(2)
         
         try:
             WebDriverWait(driver, 30).until(
@@ -747,7 +763,7 @@ def main(data=None,api_client=None):
             )
         except TimeoutException:
             print("⚠️ Dashboard element not found, but continuing...")
-            time.sleep(5)
+            time.sleep(2)
         handle_scrip_generation(driver, wait, session_data,api_client)
         print("\n✅ Automation completed successfully!")
     except WebDriverException as e:
