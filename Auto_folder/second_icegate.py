@@ -730,13 +730,21 @@ def main(data=None,api_client=None,ui_callback=None):
             print("ℹ️ No popup to remove")
         except Exception as e:
             print(f"⚠️ Popup removal failed: {e}, continuing...")
-        try:
-            icegate_element = WebDriverWait(driver, 30).until(
-                EC.visibility_of_element_located((By.CSS_SELECTOR, "#icegateId"))
-            )
-        except TimeoutException:
-            print("❌ Login form not found after 30 seconds")
-            raise Exception("Login form not found")
+        MAX_LOGIN_RETRIES=3
+        login_successful =False
+        for attempt in range(MAX_LOGIN_RETRIES):        
+            try:
+                icegate_element = WebDriverWait(driver, 30).until(
+                    EC.visibility_of_element_located((By.CSS_SELECTOR, "#icegateId"))
+                )
+            except TimeoutException:
+                print("❌ Login form not found after 30 seconds")
+                if attempt <MAX_LOGIN_RETRIES-1:
+                    print("Retrying in 5 seconds..")
+                    time.sleep(5)
+                    driver.refresh()
+                else:
+                    raise Exception("Login form not found after multiple retries")
 
         try:
             login_box = driver.find_element(By.CSS_SELECTOR, "#login-box")
@@ -761,9 +769,12 @@ def main(data=None,api_client=None,ui_callback=None):
             WebDriverWait(driver, 30).until(
                 EC.visibility_of_element_located((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
             )
+            login_successful=True
         except TimeoutException:
             print("⚠️ Dashboard element not found, but continuing...")
             time.sleep(2)
+        if not login_successful:
+            raise Exception("login failed")
         handle_scrip_generation(driver, wait, session_data,api_client)
         print("\n✅ Automation completed successfully!")
     except WebDriverException as e:

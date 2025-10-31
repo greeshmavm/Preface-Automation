@@ -608,6 +608,7 @@ def main(data=None,api_client=None,ui_callback=None):
         if not creds:
             raise Exception("Failed to fetch credentials")
         chrome_opts = Options()
+        chrome_opts.add_argument("--incognito")
         
         # Use separate user data directory to avoid conflicts
         import tempfile
