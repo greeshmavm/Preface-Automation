@@ -304,7 +304,6 @@ def extract_ebrc_details(driver, wait):
                 driver.execute_script("arguments[0].click();", next_button)
                 print("➡️  Clicked Next Page.")
                 WebDriverWait(driver, 10).until(EC.staleness_of(data_rows[0]))
-                time.sleep(2)
                 page += 1
             except Exception as e:
                 print(f"⚠️ Pagination navigation failed: {e}")
@@ -347,7 +346,6 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records,api_c
     # Click search
     try:
         search_btn = wait.until(EC.element_to_be_clickable((By.XPATH, "//button[@id='repSearchBtn']")))
-        time.sleep(1)
         search_btn.click()
         try:
             WebDriverWait(driver, 15).until(EC.invisibility_of_element_located((By.ID, "statusbar")))
@@ -363,7 +361,6 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records,api_c
             WebDriverWait(driver, 15).until(
                 EC.presence_of_element_located((By.XPATH, "//table[@id='billRepositoryTable']/tbody/tr[1]/td[1]"))
             )
-            time.sleep(3)
         except TimeoutException:
             try:
                 driver.find_element(By.XPATH, "//td[normalize-space()='No matching records found']")
@@ -458,7 +455,7 @@ def process_shipping_bills(driver, wait, date_range_data, all_dgft_records,api_c
             WebDriverWait(driver, 10).until(
                 EC.staleness_of(driver.find_element(By.XPATH, "//table[@id='billRepositoryTable']/tbody/tr[1]"))
             )
-            time.sleep(2)
+            time.sleep(1)
             page += 1
         except Exception as e:
             print(f"⚠️ Pagination navigation failed: {e}")
@@ -473,12 +470,10 @@ def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
                 EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']"))
             )
             services_menu.click()
-            time.sleep(1)
             iec_submenu = wait.until(
                 EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='IEC Profile Management']"))
             )
             iec_submenu.click()
-            time.sleep(2)
             IEC_detail = wait.until(
                 EC.element_to_be_clickable(
                     (By.XPATH, "//div[@id='ContContent']//div[3]//div[1]//div[1]//a[1]")
@@ -499,7 +494,7 @@ def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
             if attempt < max_retries:
                 print("🔄 Refreshing page and retrying...")
                 driver.refresh()
-                time.sleep(3)
+                time.sleep(2)
             else:
                 print("❌ All attempts failed to fetch IEC number.")
                 print("Current URL:", driver.current_url)
@@ -639,7 +634,7 @@ def main(data=None,api_client=None,ui_callback=None):
             driver = webdriver.Chrome(options=chrome_opts)
             print("✅ Chrome driver initialized via chromedriver_autoinstaller")
         
-        driver.implicitly_wait(10)
+        # driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 30)
         MAX_NAV_RETRIES = 3
@@ -650,7 +645,7 @@ def main(data=None,api_client=None,ui_callback=None):
                 driver.get(govt_website_url)
                 # Simple wait for page load
                 print("⏳ Waiting for page to load (10 seconds)...")
-                time.sleep(10)
+                time.sleep(2)
                 print("✅ Page loaded successfully")
                 page_loaded = True
                 break  # Exit loop if successful
@@ -658,7 +653,7 @@ def main(data=None,api_client=None,ui_callback=None):
                 print(f"⚠️ Navigation error on attempt {attempt + 1}: {nav_error}")
                 if attempt < MAX_NAV_RETRIES - 1:
                     print(f"🔄 Retrying in 3 seconds...")
-                    time.sleep(3)
+                    time.sleep(2)
                 else:
                     print("❌ Failed to load page after all retries")
 
@@ -682,7 +677,7 @@ def main(data=None,api_client=None,ui_callback=None):
                 driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", services_menu)
                 ActionChains(driver).move_to_element(services_menu).perform()
                 services_menu.click()
-                time.sleep(2)
+                time.sleep(1)
 
                 ebrc_option = wait.until(EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='eBRC']")))
                 ebrc_option.click()
@@ -768,7 +763,6 @@ def main(data=None,api_client=None,ui_callback=None):
 
     finally:
         if driver:
-            time.sleep(2)
             try:
                 driver.quit()
                 print("✅ Browser closed successfully.")

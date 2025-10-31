@@ -543,7 +543,7 @@ def main_automation_logic(data=None,api_client=None,ui_callback=None):
             print("✅ Chrome driver initialized via chromedriver_autoinstaller")
         
         # Set implicit wait (simpler than explicit waits)
-        driver.implicitly_wait(10)
+        # driver.implicitly_wait(10)
         
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)

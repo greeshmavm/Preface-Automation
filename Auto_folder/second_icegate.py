@@ -682,7 +682,7 @@ def main(data=None,api_client=None,ui_callback=None):
         except Exception as e:
             chromedriver_autoinstaller.install()
             driver = webdriver.Chrome(options=chrome_opts)
-        driver.implicitly_wait(10)
+        # driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 50)
         MAX_NAV_RETRIES = 3
