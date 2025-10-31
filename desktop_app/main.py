@@ -28,6 +28,32 @@ class DesktopApp:
         self.loop.run_until_complete(self.ws_client.connect())
         self.loop.run_until_complete(self.ws_client.listen())
     
+    def disconnect_websocket(self):
+        """✅ NEW: Disconnect WebSocket when logout is triggered"""
+        if self.ws_client and self.ws_client.is_connected:
+            try:
+                # Stop the listening loop first
+                self.ws_client.is_running = False
+                
+                if self.loop and self.loop.is_running():
+                    # Schedule disconnect in the running loop
+                    future = asyncio.run_coroutine_threadsafe(
+                        self.ws_client.disconnect(), 
+                        self.loop
+                    )
+                    # Wait for disconnect to complete (max 2 seconds)
+                    future.result(timeout=2)
+                else:
+                    # Create new loop for disconnect
+                    temp_loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(temp_loop)
+                    temp_loop.run_until_complete(self.ws_client.disconnect())
+                    temp_loop.close()
+                    
+                print("✅ WebSocket disconnected successfully")
+            except Exception as e:
+                print(f"Error disconnecting WebSocket: {e}")
+    
     def run(self):
         """Run the desktop app"""
         # Create UI Manager
@@ -38,6 +64,9 @@ class DesktopApp:
                 daemon=True
             ).start()
         )
+        
+        self.ui_manager.ws_disconnect_callback = self.disconnect_websocket
+        print("✅ Disconnect callback registered")
         
         # Start UI (blocking call)
         self.ui_manager.run()

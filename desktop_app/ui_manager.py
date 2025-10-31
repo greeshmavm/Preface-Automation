@@ -185,10 +185,41 @@ class UIManager:
         # Update in main thread
         self.root.after(0, _update)
     
+    def show_already_logged_in_error(self, message):
+        """Show error when user is already logged in from another device"""
+        def _show_error():
+            messagebox.showerror(
+                "Already Logged In",
+                f"{message}\n\nPlease logout from the other device first, or close this application.",
+                icon='error'
+            )
+            # Return to login screen
+            self.show_login_screen()
+        
+        # Show in main thread
+        self.root.after(0, _show_error)
+    
     def handle_logout(self):
         """Handle logout"""
         if messagebox.askyesno("Logout", "Are you sure you want to logout?"):
+            print("🚪 Logout confirmed by user")
+            
+            # ✅ Trigger WebSocket disconnect before logout
+            if hasattr(self, 'ws_disconnect_callback') and self.ws_disconnect_callback:
+                try:
+                    print("📤 Calling disconnect callback...")
+                    self.ws_disconnect_callback()
+                    print("✅ Disconnect callback completed")
+                except Exception as e:
+                    print(f"❌ Error calling disconnect callback: {e}")
+            else:
+                print("⚠️ No disconnect callback found")
+            
+            # Now logout from auth manager
             self.auth_manager.logout()
+            print("✅ Auth manager logout completed")
+            
+            # Show login screen
             self.show_login_screen()
     
     def run(self):
