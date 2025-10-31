@@ -39,8 +39,25 @@ class WebSocketClient:
         try:
             self.ws = await websockets.connect(ws_url)
             self.is_connected = True
-            self.ui_manager.update_status(f"✅ Connected as: {self.auth_manager.username}", "success")
-            return True
+            try:
+                initial_message = await asyncio.wait_for(self.ws.recv(), timeout=5.0)
+                data = json.loads(initial_message)
+                
+                if data.get('type') == 'connection_rejected':
+                    # Connection rejected - user already logged in elsewhere
+                    self.is_connected = False
+                    error_msg = data.get('message', 'User already logged in from another device')
+                    self.ui_manager.show_already_logged_in_error(error_msg)
+                    await self.ws.close()
+                    return False
+                elif data.get('type') == 'connection_established':
+                    # Connection successful
+                    self.ui_manager.update_status(f"✅ Connected as: {self.auth_manager.username}", "success")
+                    return True
+            except asyncio.TimeoutError:
+                # No initial message received, proceed normally
+                self.ui_manager.update_status(f"✅ Connected as: {self.auth_manager.username}", "success")
+                return True
             
         except Exception as e:
             self.is_connected = False
@@ -185,6 +202,18 @@ class WebSocketClient:
     async def disconnect(self):
         """Disconnect from WebSocket"""
         self.is_running = False
-        if self.ws:
-            await self.ws.close()
         self.is_connected = False
+        
+        if self.ws:
+            try:
+                # ✅ NEW: Send logout message before closing
+                await self.ws.send(json.dumps({
+                    'type': 'logout',
+                    'device_id': self.device_id,
+                    'timestamp': datetime.now().isoformat()
+                }))
+                await asyncio.sleep(0.5)  # Give server time to process
+            except Exception as e:
+                print(f"Error sending logout message: {e}")
+            finally:
+                await self.ws.close()
