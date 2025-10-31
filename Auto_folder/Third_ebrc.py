@@ -218,11 +218,8 @@ def extract_ebrc_details(driver, wait):
     ebrc_records = []
     table_container_xpath = "//div[@id='div_eBRCTable']"
     next_button_xpaths = [
-        "//li[@id='eBRCTable_next' and not(contains(@class,'disabled'))]/a",
-        "//li[contains(@class, 'paginate_button') and contains(@class,'next') and not(contains(@class,'disabled'))]/a",
-        "//a[text()='Next' and contains(@class,'page-link')]",
-        "//a[contains(@aria-controls,'eBRCTable') and text()='Next']",
-        "//li[@id='eBRCTable_next']//a[contains(text(),'Next')]"
+    "//li[@id='eBRCTable_next' and not(contains(@class,'disabled'))]/a",
+    "//li[contains(@class, 'paginate_button') and contains(@class,'next') and not(contains(@class,'disabled'))]/a",
     ]
     try:
         WebDriverWait(driver, 20).until(

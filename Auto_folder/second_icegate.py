@@ -732,19 +732,40 @@ def main(data=None,api_client=None,ui_callback=None):
             print(f"⚠️ Popup removal failed: {e}, continuing...")
         MAX_LOGIN_RETRIES=3
         login_successful =False
-        for attempt in range(MAX_LOGIN_RETRIES):        
+        icegate_element = None
+        for attempt in range(MAX_LOGIN_RETRIES):
+            print(f"🔄 Login attempt {attempt + 1}/{MAX_LOGIN_RETRIES}")
             try:
                 icegate_element = WebDriverWait(driver, 30).until(
                     EC.visibility_of_element_located((By.CSS_SELECTOR, "#icegateId"))
                 )
+                print("✅ Login form found!")
+                break  # ✅ Exit loop on success
+                
             except TimeoutException:
-                print("❌ Login form not found after 30 seconds")
-                if attempt <MAX_LOGIN_RETRIES-1:
-                    print("Retrying in 5 seconds..")
-                    time.sleep(5)
+                print(f"❌ Login form not found (attempt {attempt + 1}/{MAX_LOGIN_RETRIES})")
+                
+                if attempt < MAX_LOGIN_RETRIES - 1:
+                    print("🔄 Refreshing page and retrying in 5 seconds...")
+                    time.sleep(2)
                     driver.refresh()
+                    time.sleep(2)  # Wait for page to reload
+                    
+                    # ✅ Re-check for overlays/popups after refresh
+                    try:
+                        popup = WebDriverWait(driver, 3).until(
+                            EC.presence_of_element_located((By.ID, "ym-auto-pop-up-content"))
+                        )
+                        driver.execute_script("arguments[0].remove();", popup)
+                        print("✅ Removed popup after refresh")
+                    except:
+                        pass
                 else:
-                    raise Exception("Login form not found after multiple retries")
+                    raise Exception("Login form not found after multiple retries and refreshes")
+
+        # ✅ Check if we actually found the login form
+        if not icegate_element:
+            raise Exception("Failed to locate login form element")
 
         try:
             login_box = driver.find_element(By.CSS_SELECTOR, "#login-box")

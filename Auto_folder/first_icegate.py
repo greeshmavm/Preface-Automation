@@ -605,52 +605,84 @@ def main_automation_logic(data=None,api_client=None,ui_callback=None):
             print(f"⚠️ Popup handling failed: {e}, continuing...")
         MAX_LOGIN_RETRIES =3
         login_successful=False
+        icegate_element = None
         for attempt in range(MAX_LOGIN_RETRIES):
-
+            print(f"🔄 Login attempt {attempt + 1}/{MAX_LOGIN_RETRIES}")
+            
             try:
                 icegate_element = WebDriverWait(driver, 30).until(
                     EC.visibility_of_element_located((By.CSS_SELECTOR, "#icegateId"))
                 )
+                print("✅ Login form found!")
+                break  # ✅ Exit retry loop on success
+                
             except TimeoutException:
-                print("❌ Login form not found after 30 seconds")
-                raise Exception("Login form not found")
+                print(f"❌ Login form not found (attempt {attempt + 1}/{MAX_LOGIN_RETRIES})")
+                
+                if attempt < MAX_LOGIN_RETRIES - 1:
+                    print("🔄 Refreshing page and retrying in 5 seconds...")
+                    time.sleep(2)
+                    driver.refresh()
+                    time.sleep(3)  # Wait for page reload
+                    
+                    # ✅ Re-handle popup after refresh
+                    try:
+                        popup_elements = driver.find_elements(By.ID, "ym-auto-pop-up-content")
+                        if popup_elements and popup_elements[0].is_displayed():
+                            driver.execute_script("arguments[0].remove();", popup_elements[0])
+                            print("✅ Removed popup after refresh")
+                    except:
+                        pass
+                else:
+                    raise Exception("Login form not found after multiple retries and refreshes")
 
-            try:
-                login_box = driver.find_element(By.CSS_SELECTOR, "#login-box")
-                # Try native scrolling first
-                driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", login_box)
-                print("✅ Login form scrolled into view")
-            except Exception as e:
-                print(f"⚠️ Could not scroll: {e}, continuing...")
+        # ✅ Verify we found the login form
+        if not icegate_element:
+            raise Exception("Failed to locate login form element")
+        # Scroll to login box
+        try:
+            login_box = driver.find_element(By.CSS_SELECTOR, "#login-box")
+            driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", login_box)
+            print("✅ Login form scrolled into view")
+            time.sleep(1)
+        except Exception as e:
+            print(f"⚠️ Could not scroll: {e}, continuing...")
 
-            try:
-                icegate_element.clear()
-                icegate_element.send_keys(username)
-                password_field = driver.find_element(By.ID, "password")
-                password_field.clear()
-                password_field.send_keys(password)
-                # Click login button
-                login_btn = driver.find_element(By.CSS_SELECTOR, ".btn.login")
-                login_btn.click()
+        # Enter credentials
+        try:
+            icegate_element.clear()
+            icegate_element.send_keys(username)
             
-            except Exception as e:
-                print(f"❌ Error entering credentials: {e}")
-                raise
+            password_field = driver.find_element(By.ID, "password")
+            password_field.clear()
+            password_field.send_keys(password)
+            
+            login_btn = driver.find_element(By.CSS_SELECTOR, ".btn.login")
+            login_btn.click()
+            print("✅ Login credentials submitted")
+            
+        except Exception as e:
+            print(f"❌ Error entering credentials: {e}")
+            raise
 
-            try:
-                WebDriverWait(driver, 15).until(
-                    EC.visibility_of_element_located((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
-                )
-                print("✅ Dashboard loaded successfully")
-                login_successful=True
-                break
-            except TimeoutException:
-                print("⚠️ Dashboard taking longer than expected (Attempt {attempt + 1}/{MAX_LOGIN_RETRIES})")
-            except Exception as e:
-                print(f"Unexpected login error (Attempt {attempt +1}): {e}")
+        # ✅ FIXED: Wait for dashboard with proper timeout
+        time.sleep(2)
+        try:
+            WebDriverWait(driver, 30).until(  # ✅ Changed from 15 to 30 seconds
+                EC.visibility_of_element_located((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
+            )
+            print("✅ Dashboard loaded successfully")
+            login_successful = True
+            
+        except TimeoutException:
+            print("❌ Dashboard not loaded after login")
+            login_successful = False
+        except Exception as e:
+            print(f"❌ Unexpected error checking dashboard: {e}")
+            login_successful = False
+
         if not login_successful:
-                raise Exception("Login form not found after multiple retries")
-        
+            raise Exception("Login failed - Dashboard not loaded")
         handle_scrip_generation(driver, wait, session_data,api_client)
         print("\n✅ Automation completed successfully!")
 
