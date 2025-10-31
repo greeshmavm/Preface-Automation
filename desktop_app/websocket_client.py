@@ -17,6 +17,7 @@ class WebSocketClient:
         self.ws = None
         self.is_connected = False
         self.is_running = False
+        self.connection_rejected = False
     
     def generate_device_id(self):
         """Generate unique device ID"""
@@ -25,6 +26,9 @@ class WebSocketClient:
     
     async def connect(self):
         """Connect to WebSocket server"""
+        if self.connection_rejected:
+            print("⚠️ Connection previously rejected, not retrying")
+            return False
         # Ensure we have valid token
         success, message = self.auth_manager.ensure_valid_token()
         if not success:
@@ -34,11 +38,10 @@ class WebSocketClient:
         # Build WebSocket URL
         ws_url = f"{BACKEND_WS_URL}{WS_AUTOMATION_ENDPOINT.format(device_id=self.device_id, token=self.auth_manager.access_token)}"
         
-        self.ui_manager.update_status(f"🔌 Connecting to server...", "info")
+        # self.ui_manager.update_status(f"🔌 Connecting to server...", "info")
         
         try:
             self.ws = await websockets.connect(ws_url)
-            self.is_connected = True
             try:
                 initial_message = await asyncio.wait_for(self.ws.recv(), timeout=5.0)
                 data = json.loads(initial_message)
@@ -46,16 +49,20 @@ class WebSocketClient:
                 if data.get('type') == 'connection_rejected':
                     # Connection rejected - user already logged in elsewhere
                     self.is_connected = False
+                    self.connection_rejected = True
+                    self.is_running = False
                     error_msg = data.get('message', 'User already logged in from another device')
-                    self.ui_manager.show_already_logged_in_error(error_msg)
+                    self.ui_manager.handle_connection_rejected(error_msg)
                     await self.ws.close()
                     return False
                 elif data.get('type') == 'connection_established':
                     # Connection successful
+                    self.is_connected = True
                     self.ui_manager.update_status(f"✅ Connected as: {self.auth_manager.username}", "success")
                     return True
             except asyncio.TimeoutError:
                 # No initial message received, proceed normally
+                self.is_connected = False
                 self.ui_manager.update_status(f"✅ Connected as: {self.auth_manager.username}", "success")
                 return True
             
@@ -70,6 +77,9 @@ class WebSocketClient:
         
         while self.is_running:
             try:
+                if self.connection_rejected:
+                    print("🛑 Connection was rejected, stopping listen loop")
+                    break
                 if not self.is_connected:
                     # Try to reconnect
                     await self.connect()
@@ -85,11 +95,16 @@ class WebSocketClient:
                 
             except websockets.exceptions.ConnectionClosed:
                 self.is_connected = False
-                self.ui_manager.update_status("⚠️ Connection lost. Reconnecting...", "warning")
-                await asyncio.sleep(3)
+                if not self.connection_rejected:
+                    self.ui_manager.update_status("⚠️ Connection lost. Reconnecting...", "warning")
+                    await asyncio.sleep(3)
+                else:
+                    break
                 
             except Exception as e:
                 print(f"Error in listen loop: {e}")
+                if self.connection_rejected:
+                    break
                 await asyncio.sleep(1)
     
     async def handle_message(self, data):

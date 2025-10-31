@@ -12,6 +12,7 @@ class UIManager:
     def __init__(self, auth_manager, on_login_success):
         self.auth_manager = auth_manager
         self.on_login_success = on_login_success
+        self.rejection_shown = False
         
         self.root = tk.Tk()
         self.root.title("Preface Automation Desktop")
@@ -33,6 +34,7 @@ class UIManager:
     
     def show_login_screen(self):
         """Show login screen"""
+        self.rejection_shown = False
         # Clear window
         for widget in self.root.winfo_children():
             widget.destroy()
@@ -185,19 +187,31 @@ class UIManager:
         # Update in main thread
         self.root.after(0, _update)
     
-    def show_already_logged_in_error(self, message):
-        """Show error when user is already logged in from another device"""
-        def _show_error():
+    def handle_connection_rejected(self, message):
+        """✅ NEW: Handle connection rejection (called from WebSocket thread)"""
+        # Only show modal once
+        if self.rejection_shown:
+            print("⚠️ Rejection already shown, skipping duplicate modal")
+            return
+        
+        self.rejection_shown = True
+        
+        def _show_and_return():
             messagebox.showerror(
                 "Already Logged In",
-                f"{message}\n\nPlease logout from the other device first, or close this application.",
+                f"{message}\n\nPlease logout from the other device first.",
                 icon='error'
             )
             # Return to login screen
             self.show_login_screen()
         
         # Show in main thread
-        self.root.after(0, _show_error)
+        self.root.after(0, _show_and_return)
+    
+    def show_already_logged_in_error(self, message):
+        """✅ DEPRECATED: Use handle_connection_rejected instead"""
+        # Keep for backward compatibility, but route to new method
+        self.handle_connection_rejected(message)
     
     def handle_logout(self):
         """Handle logout"""
