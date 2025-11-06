@@ -20,6 +20,90 @@ import chromedriver_autoinstaller
 from desktop_app.config import API_SESSION_DATA,EXPECTED_CAPTCHA_LENGTH
 from Auto_folder.api_client import get_api_client
 chromedriver_autoinstaller.install()
+def show_loader_safe(driver, message="Automation running... please wait."):
+    """Show a non-blocking loader overlay."""
+    script = f"""
+    if (!document.getElementById('customLoader')) {{
+        var loader = document.createElement('div');
+        loader.id = 'customLoader';
+        loader.style.position = 'fixed';
+        loader.style.top = '0';
+        loader.style.left = '0';
+        loader.style.width = '100%';
+        loader.style.height = '100%';
+        loader.style.backgroundColor = 'rgba(0, 0, 0, 0.3)';
+        loader.style.zIndex = '10';
+        loader.style.pointerEvents = 'none';
+        loader.style.display = 'flex';
+        loader.style.flexDirection = 'column';
+        loader.style.alignItems = 'center';
+        loader.style.justifyContent = 'center';
+        loader.style.color = 'white';
+        loader.style.fontSize = '22px';
+        loader.style.fontFamily = 'Arial, sans-serif';
+        loader.innerHTML = `
+            <div style="border: 6px solid #f3f3f3;
+                        border-top: 6px solid #3498db;
+                        border-radius: 50%;
+                        width: 50px;
+                        height: 50px;
+                        animation: spin 1s linear infinite;">
+            </div>
+            <p style="margin-top: 15px;">{message}</p>
+        `;
+        var style = document.createElement('style');
+        style.innerHTML = `
+        @keyframes spin {{
+            0% {{ transform: rotate(0deg); }}
+            100% {{ transform: rotate(360deg); }}
+        }}
+        `;
+        document.head.appendChild(style);
+        document.body.appendChild(loader);
+    }}
+    """
+    driver.execute_script(script)
+
+def show_loader_nonblocking(driver, message):
+    js = f"""
+    var loader = document.getElementById('prefaceLoader');
+    if (!loader) {{
+        loader = document.createElement('div');
+        loader.id = 'prefaceLoader';
+        loader.style.position = 'fixed';
+        loader.style.top = '0';
+        loader.style.left = '0';
+        loader.style.width = '100%';
+        loader.style.height = '100%';
+        loader.style.backgroundColor = 'rgba(0, 0, 0, 0.7)';
+        loader.style.zIndex = '2147483647';
+        loader.style.display = 'flex';
+        loader.style.flexDirection = 'column';
+        loader.style.alignItems = 'center';
+        loader.style.justifyContent = 'center';
+        loader.style.color = 'white';
+        loader.style.fontSize = '22px';
+        loader.style.fontFamily = 'Arial, sans-serif';
+        loader.style.textAlign = 'center';
+        loader.style.pointerEvents = 'none';  // 🟢 allow clicks to pass through
+        document.body.appendChild(loader);
+    }}
+    loader.innerHTML = '<div>' + arguments[0] + '</div>';
+    loader.style.display = 'flex';
+    """
+    driver.execute_script(js, message)
+
+def hide_loader(driver):
+    js_code = """
+    try {
+        let loader = document.getElementById('prefaceLoader');
+        if (loader) loader.remove();
+    } catch (e) {
+        console.error("❌ Error hiding loader:", e);
+    }
+    """
+    driver.execute_script(js_code)
+
 API_SESSION_BRC = "api/v1/reconciliation/shipping/bill/list/brc"
 API_SUBMIT_DGFT = "api/v1/reconciliation/dgft/details/update"
 
@@ -658,6 +742,7 @@ def main(data=None,api_client=None,ui_callback=None):
         if not page_loaded:
             raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
         if dgft_login(driver, wait, creds):
+            hide_loader(driver)
             print("✅ Successfully logged into DGFT")
             iec_number = fetch_iec_number(driver, wait)
             if iec_number:
@@ -727,19 +812,54 @@ def main(data=None,api_client=None,ui_callback=None):
 
             if not success:
                 raise Exception("❌ Failed to select Shipping Bill and load date fields after multiple retries.")
+            print("Checking if loader already exists in DOM before showing it...")
+            print(driver.execute_script("return !!document.getElementById('prefaceLoader');"))
+            show_loader_nonblocking(driver, "⏳ Fetching eBRC data... Please do not click or close this window.")
+            time.sleep(1.2)
+            # hide_loader(driver)
+            # time.sleep(1)
             for idx, date_range in enumerate(sb_data['sb_no_list'], 1):
-                print(f"  PROCESSING DATE RANGE {idx} of {len(sb_data['sb_no_list'])}")
+                message=f"⏳ Fetching eBRC data(Range {idx} of {len(sb_data['sb_no_list'])})"
+                show_loader_nonblocking(driver,message)
+                time.sleep(0.3)
+                print(f" ⏳ PROCESSING DATE RANGE {idx} of {len(sb_data['sb_no_list'])}")
+                driver.execute_script("""
+                    const loader = document.getElementById('prefaceLoader');
+                    if (loader) loader.style.pointerEvents = 'none';
+                        """) 
                 process_shipping_bills(driver, wait, date_range, all_extracted_records,api_client)
+                hide_loader(driver)
+                WebDriverWait(driver, 5).until_not(
+                    lambda d: d.execute_script(
+                        "return document.getElementById('prefaceLoader') && "
+                        "window.getComputedStyle(document.getElementById('prefaceLoader')).display !== 'none'"
+                    )
+                )
+                time.sleep(0.5)
+            hide_loader(driver)
+            time.sleep(0.5)
             print(f"\n{'='*60}")
             print(f"  DATA EXTRACTION COMPLETE")
             print(f"{'='*60}")
             print(f"Total Records Extracted: {len(all_extracted_records)}")
             print(f"{'='*60}")
+            hide_loader(driver)
+            time.sleep(1)
             if all_extracted_records:
+                show_loader_safe(driver, "✅ eBRC data fetched successfully.")
                 print("all_extracted_records:",all_extracted_records)
+                show_loader_safe(driver,"Submitting eBRC data to Preface portal")
                 submit_dgft_data(session_data, all_extracted_records, iec_number,api_client)
+                hide_loader(driver)
+                show_loader_safe(driver, "✅ DGFT automation completed successfully")
+                time.sleep(3)
+                hide_loader(driver)
                 print("✅ Data submission complete!")
             else:
+                hide_loader(driver)
+                show_loader_safe(driver, "⚠️ No eBRC records found. Process completed.")
+                time.sleep(3)
+                hide_loader(driver)
                 error_message = "⚠️ No eBRC records find in DGFT."
                 print(f"\n{error_message}")
                 print("Possible reasons:")
@@ -761,6 +881,10 @@ def main(data=None,api_client=None,ui_callback=None):
 
     finally:
         if driver:
+            try:
+                hide_loader(driver)
+            except Exception:
+                pass
             try:
                 driver.quit()
                 print("✅ Browser closed successfully.")

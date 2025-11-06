@@ -18,6 +18,111 @@ import chromedriver_autoinstaller
 from Auto_folder.api_client import get_api_client
 from desktop_app.config import API_SESSION_DATA
 chromedriver_autoinstaller.install()
+# =========================================================
+# Loader overlay utilities
+# =========================================================
+
+def show_loader_safe(driver, message="Automation running... please wait."):
+    """Show a non-blocking loader overlay."""
+    script = f"""
+    if (!document.getElementById('customLoader')) {{
+        var loader = document.createElement('div');
+        loader.id = 'customLoader';
+        loader.style.position = 'fixed';
+        loader.style.top = '0';
+        loader.style.left = '0';
+        loader.style.width = '100%';
+        loader.style.height = '100%';
+        loader.style.backgroundColor = 'rgba(0, 0, 0, 0.3)';
+        loader.style.zIndex = '10';
+        loader.style.pointerEvents = 'none';
+        loader.style.display = 'flex';
+        loader.style.flexDirection = 'column';
+        loader.style.alignItems = 'center';
+        loader.style.justifyContent = 'center';
+        loader.style.color = 'white';
+        loader.style.fontSize = '22px';
+        loader.style.fontFamily = 'Arial, sans-serif';
+        loader.innerHTML = `
+            <div style="border: 6px solid #f3f3f3;
+                        border-top: 6px solid #3498db;
+                        border-radius: 50%;
+                        width: 50px;
+                        height: 50px;
+                        animation: spin 1s linear infinite;">
+            </div>
+            <p style="margin-top: 15px;">{message}</p>
+        `;
+        var style = document.createElement('style');
+        style.innerHTML = `
+        @keyframes spin {{
+            0% {{ transform: rotate(0deg); }}
+            100% {{ transform: rotate(360deg); }}
+        }}
+        `;
+        document.head.appendChild(style);
+        document.body.appendChild(loader);
+    }}
+    """
+    driver.execute_script(script)
+
+
+def show_loader_blocking(driver, message="Processing... Please do not click."):
+    """Show a blocking overlay that prevents user interaction."""
+    script = f"""
+    if (!document.getElementById('customLoader')) {{
+        var loader = document.createElement('div');
+        loader.id = 'customLoader';
+        loader.style.position = 'fixed';
+        loader.style.top = '0';
+        loader.style.left = '0';
+        loader.style.width = '100%';
+        loader.style.height = '100%';
+        loader.style.backgroundColor = 'rgba(0, 0, 0, 0.6)';
+        loader.style.zIndex = '999999';
+        loader.style.pointerEvents = 'none';
+        loader.style.display = 'flex';
+        loader.style.flexDirection = 'column';
+        loader.style.alignItems = 'center';
+        loader.style.justifyContent = 'center';
+        loader.style.color = 'white';
+        loader.style.fontSize = '24px';
+        loader.style.fontFamily = 'Arial, sans-serif';
+        loader.innerHTML = `
+            <div style="border: 8px solid #f3f3f3;
+                        border-top: 8px solid #3498db;
+                        border-radius: 50%;
+                        width: 60px;
+                        height: 60px;
+                        animation: spin 1s linear infinite;">
+            </div>
+            <p style="margin-top: 20px;">{message}</p>
+        `;
+        var style = document.createElement('style');
+        style.innerHTML = `
+        @keyframes spin {{
+            0% {{ transform: rotate(0deg); }}
+            100% {{ transform: rotate(360deg); }}
+        }}
+        `;
+        document.head.appendChild(style);
+        document.body.appendChild(loader);
+    }}
+    """
+    driver.execute_script(script)
+
+
+def hide_loader(driver):
+    """Remove any loader overlay."""
+    script = """
+    var loader = document.getElementById('customLoader');
+    if (loader) loader.remove();
+    """
+    try:
+        driver.execute_script(script)
+    except Exception:
+        pass
+
 API_SUBMIT_DATA = "api/v1/reconciliation/automation/submit/data"
 
 def fetch_credentials(session_data,api_client):
@@ -273,8 +378,11 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
     Iterates through all schemes, processes data, and submits ALL collected data
     in a single API call at the end.
     """
+
     all_schemes_data = []
     total_records_extracted = 0
+    hide_loader(driver)
+    show_loader_blocking(driver, "⏳ Fetching  data... Please do not click or close this window.")
 
     OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
     try:
@@ -456,6 +564,12 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         print(f"   Error: {e}")
 
     print("\n" + "="*60)
+        # Remove loader and show completion message
+    hide_loader(driver)
+    show_loader_safe(driver, "✅ Icegate data fetching completed successfully!")
+    time.sleep(3)
+    hide_loader(driver)
+
     print("  AUTOMATION COMPLETE")
     print("="*60)
 
@@ -673,6 +787,9 @@ def main_automation_logic(data=None,api_client=None,ui_callback=None):
             )
             print("✅ Dashboard loaded successfully")
             login_successful = True
+            # Non-blocking loader while navigation and setup continue
+            show_loader_safe(driver, "⏳ Preparing ICEGATE session... please wait.")
+
             
         except TimeoutException:
             print("❌ Dashboard not loaded after login")
