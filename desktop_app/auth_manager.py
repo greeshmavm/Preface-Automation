@@ -3,10 +3,9 @@ Authentication Manager - Handles login, token storage, and refresh
 """
 import json
 import requests
-import jwt
 from pathlib import Path
 from datetime import datetime, timedelta
-from desktop_app.config import BACKEND_URL, CREDENTIALS_FILE, API_LOGIN, API_TOKEN_REFRESH
+from desktop_app.config import BACKEND_URL, CREDENTIALS_FILE, API_LOGIN, API_TOKEN_REFRESH,TOKEN_EXPIRY_MINUTES
 
 
 class AuthManager:
@@ -21,27 +20,10 @@ class AuthManager:
         self.load_saved_credentials()
         
         
-    def _parse_token_expiry(self, token):
-        try:
-            # verify_signature=False because we trust tokens from our backend
-            decoded = jwt.decode(token, options={"verify_signature": False})
-            # JWT 'exp' claim is in Unix timestamp (seconds since epoch)
-            exp_timestamp = decoded.get('exp')
-            
-            if exp_timestamp:
-                expiry = datetime.fromtimestamp(exp_timestamp)
-                print(f"✓ Token expires at: {expiry.strftime('%Y-%m-%d %H:%M:%S')}")
-                return expiry
-            else:
-                print("⚠ Token does not contain 'exp' claim")
-                return None
-                
-        except jwt.DecodeError as e:
-            print(f"⚠ Failed to decode JWT token: {e}")
-            return None
-        except Exception as e:
-            print(f"⚠ Error parsing token expiry: {e}")
-            return None
+    def _set_token_expiry(self):
+        self.token_expiry = datetime.now() + timedelta(minutes=TOKEN_EXPIRY_MINUTES)
+        print(f"✓ Token will expire at: {self.token_expiry.strftime('%Y-%m-%d %H:%M:%S')}")
+        return self.token_expiry
         
         
     def login(self, username, password):
@@ -58,17 +40,19 @@ class AuthManager:
                 self.refresh_token = data['refresh']
                 self.username = username
                 
-                self.token_expiry = self._parse_token_expiry(self.access_token)
-                if self.token_expiry is None:
-                    print("⚠ Using fallback expiry: 2 hours")
-                    self.token_expiry = datetime.now() + timedelta(hours=2)
+                self._set_token_expiry()
                 self.save_credentials()
                 
                 return True, "Login successful"
             
             elif response.status_code == 401:
                 return False, "Invalid username or password"
-            else:
+            try:
+                error_data = response.json()
+                error_message = error_data.get('message', f"Login failed: {response.status_code}")
+                return False, error_message
+            except:
+                # If JSON parsing fails, return status code
                 return False, f"Login failed: {response.status_code}"
                 
         except requests.exceptions.ConnectionError:
@@ -107,14 +91,26 @@ class AuthManager:
             )
             
             if response.status_code == 200:
-                data = response.json()
-                self.access_token = data['token']
-                self.token_expiry = self._parse_token_expiry(self.access_token)
-                if self.token_expiry is None:
-                    print("⚠ Using fallback expiry: 2 hours")
-                    self.token_expiry = datetime.now() + timedelta(hours=2)
-                self.save_credentials()
-                return True, "Token refreshed"
+                response_data = response.json()
+                if response_data.get('type') == 'success':
+                    data = response_data.get('data', {})
+                    self.access_token = data.get('token')
+                    
+                    # Update refresh token if provided (token rotation)
+                    new_refresh = data.get('refresh')
+                    if new_refresh:
+                        self.refresh_token = new_refresh
+                    
+                    # Set manual expiry for testing (1 minute)
+                    self._set_token_expiry()
+                    self.save_credentials()
+                    print("✅ Token refreshed successfully")
+                    return True, "Token refreshed"
+                else:
+                    # Handle validation or other errors
+                    error_msg = response_data.get('message', 'Unknown error')
+                    print(f"❌ Refresh failed: {error_msg}")
+                    return False, f"Token refresh failed: {error_msg}"
             elif response.status_code == 401:
                 self.logout()  
                 return False, "Refresh token expired. Please login again."
