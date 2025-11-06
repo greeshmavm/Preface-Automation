@@ -66,8 +66,6 @@ class DesktopApp:
         )
         
         self.ui_manager.ws_disconnect_callback = self.disconnect_websocket
-        print("✅ Disconnect callback registered")
-        
         # Start UI (blocking call)
         self.ui_manager.run()
 

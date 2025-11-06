@@ -27,6 +27,7 @@ EXPECTED_CAPTCHA_LENGTH = 6
 WS_AUTOMATION_ENDPOINT = "ws/automation/desktop/{device_id}/?token={token}"
 
 # API endpoints
-API_LOGIN = "api/v1/login"
+API_LOGIN = "api/v1/app/login"
 API_TOKEN_REFRESH = "api/v1/refresh"
 API_SESSION_DATA = "api/v1/reconciliation/automation/session-data"
+TOKEN_EXPIRY_MINUTES = 120
