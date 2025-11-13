@@ -1,5 +1,5 @@
 """
-First ICEGATE Automation
+First ICEGATE Automation - FIXED VERSION
 """
 import time
 import json
@@ -8,8 +8,7 @@ from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.chrome.options import Options
 from webdriver_manager.chrome import ChromeDriverManager
-from selenium.common.exceptions import WebDriverException, TimeoutException, NoSuchElementException, \
-    StaleElementReferenceException
+from selenium.common.exceptions import WebDriverException, TimeoutException, NoSuchElementException, StaleElementReferenceException
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.by import By
@@ -17,9 +16,11 @@ from datetime import datetime
 import chromedriver_autoinstaller
 from Auto_folder.api_client import get_api_client
 from desktop_app.config import API_SESSION_DATA
+
 chromedriver_autoinstaller.install()
+
 # =========================================================
-# Loader overlay utilities
+# Loader overlay utilities (unchanged)
 # =========================================================
 
 def show_loader_safe(driver, message="Automation running... please wait."):
@@ -64,7 +65,10 @@ def show_loader_safe(driver, message="Automation running... please wait."):
         document.body.appendChild(loader);
     }}
     """
-    driver.execute_script(script)
+    try:
+        driver.execute_script(script)
+    except Exception as e:
+        print(f"⚠️ Could not show loader: {e}")
 
 
 def show_loader_blocking(driver, message="Processing... Please do not click."):
@@ -109,7 +113,10 @@ def show_loader_blocking(driver, message="Processing... Please do not click."):
         document.body.appendChild(loader);
     }}
     """
-    driver.execute_script(script)
+    try:
+        driver.execute_script(script)
+    except Exception as e:
+        print(f"⚠️ Could not show blocking loader: {e}")
 
 
 def hide_loader(driver):
@@ -123,15 +130,18 @@ def hide_loader(driver):
     except Exception:
         pass
 
+
 API_SUBMIT_DATA = "api/v1/reconciliation/automation/submit/data"
 
-def fetch_credentials(session_data,api_client):
-    """ Fetch login credentials from backend API. """
+
+def fetch_credentials(session_data, api_client):
+    """Fetch login credentials from backend API."""
     payload = {
         "session_id": session_data["session_id"],
         "process_type": session_data["process_type"]
     }
     try:
+        print(f"📡 Fetching credentials from API...")
         response = api_client.post(
             API_SESSION_DATA,
             json=payload,
@@ -149,7 +159,6 @@ def fetch_credentials(session_data,api_client):
     except requests.exceptions.RequestException as e:
         print(f"❌ Failed to connect to API or request error: {e}")
         return None
-
 
 def wait_for_schemes_page(driver, wait):
     """Waits for the scheme list container to be visible after navigation."""
@@ -169,8 +178,7 @@ def wait_for_schemes_page(driver, wait):
         raise Exception("Failed to return to scheme list page (Timeout).")
     except Exception as e:
         raise Exception(f"Failed to return to scheme list page: {e}")
-
-
+    
 def extract_scrip_data(driver, wait):
     """ Extract scrip data from current scheme with improved element interaction. """
     all_extracted_data = []
@@ -372,7 +380,8 @@ def extract_scrip_data(driver, wait):
 
     return unique_data, type_value
 
-
+# [Keep all your existing helper functions: wait_for_schemes_page, extract_scrip_data, handle_scrip_generation]
+# ... (I'm not repeating them here to save space, but keep them as-is)
 def handle_scrip_generation(driver, wait, session_data,api_client):
     """
     Iterates through all schemes, processes data, and submits ALL collected data
@@ -573,10 +582,9 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
     print("  AUTOMATION COMPLETE")
     print("="*60)
 
-
-def main_automation_logic(data=None,api_client=None,ui_callback=None):
+def main_automation_logic(data=None, api_client=None, ui_callback=None):
     """
-    Main automation logic - simplified without JS checks.
+    Main automation logic with improved error handling and Chrome setup.
     """
     driver = None
     # def update_ui(message, level="info"):
@@ -588,7 +596,7 @@ def main_automation_logic(data=None,api_client=None,ui_callback=None):
     #             print(f"⚠️ UI update failed: {e}")
     try:
         if data:
-            print("✅ Received data from WebSocket trigger:")
+            print("✅ Received data from trigger:")
             print(json.dumps(data, indent=2))
             
             session_data = {
@@ -596,86 +604,121 @@ def main_automation_logic(data=None,api_client=None,ui_callback=None):
                 "process_type": data.get("process_type")
             }
             
+            if not session_data["session_id"] or not session_data["process_type"]:
+                raise ValueError("❌ Missing session_id or process_type in data")
+            
             govt_website_url = data.get("govt_website_url", "https://enquiry.icegate.gov.in/")
             
-        else:#check this logic is needed or not?If no data then stop the current working
-            print("⚠️ No data provided. Running in manual test mode.")
-            session_id = input("Enter session ID: ")
-            process_type = input("Enter process type: ")
-            govt_website_url = "https://enquiry.icegate.gov.in/"
-            session_data = {
-                "session_id": session_id,
-                "process_type": process_type
-            }
+        else:
+            print("⚠️ No data provided. Stopping automation.")
+            raise ValueError("No input data provided to automation")
         
+        # ============================================================
+        # 2. FETCH CREDENTIALS WITH RETRY
+        # ============================================================
         api_data = None
         MAX_RETRIES = 5
         RETRY_DELAY = 5
 
         for attempt in range(MAX_RETRIES):
-            print(f"Attempting to fetch credentials (Attempt {attempt + 1}/{MAX_RETRIES})...")
-            api_data = fetch_credentials(session_data,api_client)
+            print(f"\n🔄 Fetching credentials (Attempt {attempt + 1}/{MAX_RETRIES})...")
+            api_data = fetch_credentials(session_data, api_client)
             if api_data:
                 break
-            print(f"Error during API fetch. Retrying in {RETRY_DELAY} seconds...")
-            time.sleep(2)
+            if attempt < MAX_RETRIES - 1:
+                print(f"⏳ Retrying in {RETRY_DELAY} seconds...")
+                time.sleep(RETRY_DELAY)
 
         if not api_data:
-            print("❌ Failed to fetch credentials after multiple retries.")
-            raise Exception("Failed to fetch credentials")
+            raise Exception("❌ Failed to fetch credentials after multiple retries")
 
         username = api_data["credentials"]["username"]
         password = api_data["credentials"]["password"]
-        start_date = api_data["start_date"]
-        end_date = api_data["end_date"]
+        start_date = api_data.get("start_date")
+        end_date = api_data.get("end_date")
         
+        print(f"✅ Credentials loaded for user: {username}")
+        
+        # ============================================================
+        # 3. SETUP CHROME OPTIONS (FIXED)
+        # ============================================================
         chrome_opts = Options()
-        chrome_opts.add_argument("--incognito")
+        
+        # ✅ FIX: Don't use incognito with user-data-dir (causes conflicts)
+        # chrome_opts.add_argument("--incognito")  # REMOVED
         
         import tempfile
         import os
-        user_data_dir = os.path.join(tempfile.gettempdir(), f"selenium_chrome_{session_data['session_id']}")
-        chrome_opts.add_argument(f"--user-data-dir={user_data_dir}")
+        user_data_dir = os.path.join(
+            tempfile.gettempdir(), 
+            f"selenium_chrome_{session_data['session_id']}"
+        )
         
+        # Create directory if it doesn't exist
+        os.makedirs(user_data_dir, exist_ok=True)
+        
+        chrome_opts.add_argument(f"--user-data-dir={user_data_dir}")
         chrome_opts.add_argument("--no-sandbox")
         chrome_opts.add_argument("--disable-dev-shm-usage")
         chrome_opts.add_argument("--disable-gpu")
+        
+        # ✅ FIX: Suppress GCM errors
         chrome_opts.add_argument("--disable-extensions")
+        chrome_opts.add_argument("--disable-background-networking")
+        chrome_opts.add_argument("--disable-sync")
+        chrome_opts.add_argument("--disable-default-apps")
+        
         chrome_opts.add_argument("--disable-blink-features=AutomationControlled")
-        chrome_opts.add_experimental_option("excludeSwitches", ["enable-automation"])
+        chrome_opts.add_experimental_option("excludeSwitches", ["enable-automation", "enable-logging"])
         chrome_opts.add_experimental_option('useAutomationExtension', False)
         
-        # CRITICAL: Set page load strategy to eager (don't wait for all resources)
-        chrome_opts.page_load_strategy = 'eager'
+        # ✅ FIX: Use 'normal' strategy instead of 'eager'
+        chrome_opts.page_load_strategy = 'normal'
         
+        # Suppress console logs
+        chrome_opts.add_experimental_option('excludeSwitches', ['enable-logging'])
+        
+        print(f"🔧 Chrome profile directory: {user_data_dir}")
+        
+        # ============================================================
+        # 4. INITIALIZE CHROME DRIVER
+        # ============================================================
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
+            print("✅ Chrome driver initialized via webdriver_manager")
         except Exception as e:
             print(f"⚠️ webdriver_manager failed: {e}")
             chromedriver_autoinstaller.install()
             driver = webdriver.Chrome(options=chrome_opts)
             print("✅ Chrome driver initialized via chromedriver_autoinstaller")
         
-        # Set implicit wait (simpler than explicit waits)
-        # driver.implicitly_wait(10)
-        
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)
-        print(f"🌐 Navigating to: {govt_website_url}")
-        # Retry logic for page navigation
+        
+        print(f"\n🌐 Navigating to: {govt_website_url}")
+        
+        # ============================================================
+        # 5. NAVIGATE TO WEBSITE WITH RETRY
+        # ============================================================
         MAX_NAV_RETRIES = 3
         page_loaded = False
+        
         for attempt in range(MAX_NAV_RETRIES):
             try:
                 print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
                 driver.get(govt_website_url)
-                WebDriverWait(driver, 15).until(
+                
+                # Wait for page to be ready
+                WebDriverWait(driver, 20).until(
                     lambda d: d.execute_script('return document.readyState') == 'complete'
                 )
+                
                 print("✅ Page loaded successfully")
+                print(f"📍 Current URL: {driver.current_url}")
                 page_loaded = True
-                break  
+                break
+                
             except Exception as nav_error:
                 print(f"⚠️ Navigation error on attempt {attempt + 1}: {nav_error}")
                 if attempt < MAX_NAV_RETRIES - 1:
@@ -686,6 +729,15 @@ def main_automation_logic(data=None,api_client=None,ui_callback=None):
 
         if not page_loaded:
             raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
+        
+        # Small delay to ensure page is interactive
+        time.sleep(2)
+        
+        # ============================================================
+        # 6. HANDLE PAGE OVERLAYS AND POPUPS
+        # ============================================================
+        
+        # Handle loading overlay
         OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
         try:
             overlay_elements = driver.find_elements(By.XPATH, OVERLAY_XPATH)
@@ -695,146 +747,164 @@ def main_automation_logic(data=None,api_client=None,ui_callback=None):
                     EC.invisibility_of_element_located((By.XPATH, OVERLAY_XPATH))
                 )
                 print("✅ Overlay disappeared")
-            else:
-                print("✅ No overlay present")
         except Exception as e:
-            print(f"⚠️ Overlay check failed: {e}, continuing...")
+            print(f"⚠️ Overlay check: {e}")
 
-        # IMPROVED: Check if popup EXISTS first, then close it
+        # Handle popup
         try:
             popup_elements = driver.find_elements(By.ID, "ym-auto-pop-up-content")
             if popup_elements and popup_elements[0].is_displayed():
                 print("⏳ Popup detected, closing it...")
-                popup = popup_elements[0]
-                try:
-                    close_btn = popup.find_element(By.CSS_SELECTOR, ".close")
-                    close_btn.click()
-                    print("✅ Popup closed via button")
-                except:
-                    driver.execute_script("arguments[0].remove();", popup)
-                    print("✅ Popup removed via JS")
-            else:
-                print("✅ No popup present")
+                driver.execute_script("arguments[0].remove();", popup_elements[0])
+                print("✅ Popup removed")
+                time.sleep(1)
         except Exception as e:
-            print(f"⚠️ Popup handling failed: {e}, continuing...")
-        MAX_LOGIN_RETRIES =3
-        login_successful=False
+            print(f"⚠️ Popup handling: {e}")
+        
+        # ============================================================
+        # 7. LOGIN WITH RETRY LOGIC
+        # ============================================================
+        MAX_LOGIN_RETRIES = 3
+        login_successful = False
         icegate_element = None
+        
         for attempt in range(MAX_LOGIN_RETRIES):
-            print(f"🔄 Login attempt {attempt + 1}/{MAX_LOGIN_RETRIES}")
+            print(f"\n🔑 Login attempt {attempt + 1}/{MAX_LOGIN_RETRIES}")
             
             try:
+                # Wait for login form
                 icegate_element = WebDriverWait(driver, 30).until(
                     EC.visibility_of_element_located((By.CSS_SELECTOR, "#icegateId"))
                 )
                 print("✅ Login form found!")
-                break  # ✅ Exit retry loop on success
+                break
                 
             except TimeoutException:
                 print(f"❌ Login form not found (attempt {attempt + 1}/{MAX_LOGIN_RETRIES})")
                 
                 if attempt < MAX_LOGIN_RETRIES - 1:
-                    print("🔄 Refreshing page and retrying in 5 seconds...")
-                    time.sleep(2)
+                    print("🔄 Refreshing page...")
                     driver.refresh()
-                    time.sleep(3)  # Wait for page reload
+                    time.sleep(3)
                     
-                    # ✅ Re-handle popup after refresh
+                    # Re-handle popup after refresh
                     try:
                         popup_elements = driver.find_elements(By.ID, "ym-auto-pop-up-content")
-                        if popup_elements and popup_elements[0].is_displayed():
+                        if popup_elements:
                             driver.execute_script("arguments[0].remove();", popup_elements[0])
-                            print("✅ Removed popup after refresh")
                     except:
                         pass
                 else:
-                    raise Exception("Login form not found after multiple retries and refreshes")
+                    raise Exception("Login form not found after multiple retries")
 
-        # ✅ Verify we found the login form
         if not icegate_element:
-            raise Exception("Failed to locate login form element")
-        # Scroll to login box
+            raise Exception("Failed to locate login form")
+        
+        # Scroll to login form
         try:
             login_box = driver.find_element(By.CSS_SELECTOR, "#login-box")
             driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", login_box)
-            print("✅ Login form scrolled into view")
             time.sleep(1)
         except Exception as e:
-            print(f"⚠️ Could not scroll: {e}, continuing...")
+            print(f"⚠️ Scroll warning: {e}")
 
         # Enter credentials
+        print("🔐 Entering credentials...")
+        icegate_element.clear()
+        icegate_element.send_keys(username)
+        
+        password_field = driver.find_element(By.ID, "password")
+        password_field.clear()
+        password_field.send_keys(password)
+        
+        login_btn = driver.find_element(By.CSS_SELECTOR, ".btn.login")
+        login_btn.click()
+        print("✅ Login credentials submitted")
+        
+        # Wait for dashboard
+        time.sleep(3)
         try:
-            icegate_element.clear()
-            icegate_element.send_keys(username)
-            
-            password_field = driver.find_element(By.ID, "password")
-            password_field.clear()
-            password_field.send_keys(password)
-            
-            login_btn = driver.find_element(By.CSS_SELECTOR, ".btn.login")
-            login_btn.click()
-            print("✅ Login credentials submitted")
-            
-        except Exception as e:
-            print(f"❌ Error entering credentials: {e}")
-            raise
-
-        # ✅ FIXED: Wait for dashboard with proper timeout
-        time.sleep(2)
-        try:
-            WebDriverWait(driver, 30).until(  # ✅ Changed from 15 to 30 seconds
+            WebDriverWait(driver, 30).until(
                 EC.visibility_of_element_located((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
             )
             print("✅ Dashboard loaded successfully")
             login_successful = True
-            # Non-blocking loader while navigation and setup continue
-            show_loader_safe(driver, "⏳ Preparing ICEGATE session... please wait.")
-
+            
+            # Show loader
+            show_loader_safe(driver, "⏳ Preparing ICEGATE session...")
             
         except TimeoutException:
             print("❌ Dashboard not loaded after login")
-            login_successful = False
-        except Exception as e:
-            print(f"❌ Unexpected error checking dashboard: {e}")
-            login_successful = False
-
-        if not login_successful:
+            # Take screenshot for debugging
+            try:
+                screenshot_path = f"login_failed_{int(time.time())}.png"
+                driver.save_screenshot(screenshot_path)
+                print(f"📸 Screenshot saved: {screenshot_path}")
+            except:
+                pass
             raise Exception("Login failed - Dashboard not loaded")
-        handle_scrip_generation(driver, wait, session_data,api_client)
+
+        # ============================================================
+        # 8. RUN MAIN AUTOMATION
+        # ============================================================
+        handle_scrip_generation(driver, wait, session_data, api_client)
         print("\n✅ Automation completed successfully!")
 
     except Exception as e:
         print(f"\n❌ [CRITICAL] Error occurred: {e}")
         import traceback
         traceback.print_exc()
+        
+        # Try to take screenshot on error
+        if driver:
+            try:
+                screenshot_path = f"error_{int(time.time())}.png"
+                driver.save_screenshot(screenshot_path)
+                print(f"📸 Error screenshot: {screenshot_path}")
+            except:
+                pass
+        
         raise
         
     finally:
         if driver:
             try:
+                hide_loader(driver)
                 driver.quit()
-                print("✅ Browser closed successfully.")
+                print("✅ Browser closed successfully")
             except:
                 print("⚠️ Browser may have already closed")
-                
-        # Clean up temporary user data directory
+        
+        # Clean up temp directory
         try:
             import shutil
             if 'user_data_dir' in locals() and os.path.exists(user_data_dir):
                 shutil.rmtree(user_data_dir, ignore_errors=True)
                 print("✅ Cleaned up temporary Chrome profile")
-        except:
-            pass
+        except Exception as e:
+            print(f"⚠️ Cleanup warning: {e}")
 
 
-def run_first_icegate_automation(data=None,ui_callback=None):
+def run_first_icegate_automation(data=None, ui_callback=None):
+    """Entry point for first ICEGATE automation"""
     try:
+        print("\n" + "="*60)
+        print("  STARTING FIRST ICEGATE AUTOMATION")
+        print("="*60 + "\n")
+        
         api_client = get_api_client()
-        main_automation_logic(data, api_client,ui_callback)
+        main_automation_logic(data, api_client, ui_callback)
         
     except Exception as e:
         print(f"❌ Automation failed: {e}")
         raise
 
+
 if __name__ == "__main__":
-    run_first_icegate_automation()
+    # Test mode - requires manual data input
+    test_data = {
+        "session_id": "test_session_123",
+        "process_type": "ICEGATE",
+        "govt_website_url": "https://enquiry.icegate.gov.in/"
+    }
+    run_first_icegate_automation(test_data)

@@ -689,23 +689,40 @@ def main(data=None,api_client=None,ui_callback=None):
         if not creds:
             raise Exception("Failed to fetch credentials")
         chrome_opts = Options()
-        chrome_opts.add_argument("--incognito")
         
         # Use separate user data directory to avoid conflicts
         import tempfile
-        user_data_dir = os.path.join(tempfile.gettempdir(), f"selenium_chrome_{session_data['session_id']}")
+        import os
+        user_data_dir = os.path.join(
+            tempfile.gettempdir(), 
+            f"selenium_chrome_{session_data['session_id']}"
+        )
+
+        os.makedirs(user_data_dir, exist_ok=True)
+
         chrome_opts.add_argument(f"--user-data-dir={user_data_dir}")
-        
-        # Additional stability options
         chrome_opts.add_argument("--no-sandbox")
         chrome_opts.add_argument("--disable-dev-shm-usage")
         chrome_opts.add_argument("--disable-gpu")
+        
+        # ✅ FIX: Suppress GCM errors
         chrome_opts.add_argument("--disable-extensions")
+        chrome_opts.add_argument("--disable-background-networking")
+        chrome_opts.add_argument("--disable-sync")
+        chrome_opts.add_argument("--disable-default-apps")
+        
         chrome_opts.add_argument("--disable-blink-features=AutomationControlled")
-        chrome_opts.add_experimental_option("excludeSwitches", ["enable-automation"])
+        chrome_opts.add_experimental_option("excludeSwitches", ["enable-automation", "enable-logging"])
         chrome_opts.add_experimental_option('useAutomationExtension', False)
-        # Set page load strategy
-        chrome_opts.page_load_strategy = 'eager'
+        
+        # ✅ FIX: Use 'normal' strategy instead of 'eager'
+        chrome_opts.page_load_strategy = 'normal'
+        
+        # Suppress console logs
+        chrome_opts.add_experimental_option('excludeSwitches', ['enable-logging'])
+        
+        print(f"🔧 Chrome profile directory: {user_data_dir}")
+
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
@@ -718,7 +735,7 @@ def main(data=None,api_client=None,ui_callback=None):
         
         # driver.implicitly_wait(10)
         driver.maximize_window()
-        wait = WebDriverWait(driver, 30)
+        wait = WebDriverWait(driver, 60)
         MAX_NAV_RETRIES = 3
         page_loaded = False
         for attempt in range(MAX_NAV_RETRIES):
