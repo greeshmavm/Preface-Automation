@@ -157,6 +157,18 @@ class WebSocketClient:
                 """Thread-safe UI update callback for automation scripts"""
                 # Directly call UI manager - it handles thread safety internally
                 self.ui_manager.update_status(message, level)
+            main_loop = asyncio.get_event_loop()
+            def status_update_callback(status, error_message=None):
+                try:
+                    # Schedule coroutine in the MAIN event loop (not executor thread's loop)
+                    future = asyncio.run_coroutine_threadsafe(
+                        self.send_status_update(session_id, status, error_message),
+                        main_loop  # ✅ Use saved reference to main loop
+                    )
+                    future.result(timeout=5.0)
+                    print(f"📤 Status callback triggered: {status}")
+                except Exception as e:
+                    print(f"⚠️ Failed to send status callback: {e}")
             
             # Run automation in executor (blocking operations)
             loop = asyncio.get_event_loop()
@@ -166,7 +178,7 @@ class WebSocketClient:
                 
             elif process_type == 'SCRIP_GENERATION':
                 self.ui_manager.update_status("▶ Running ICEGATE Step 2", "info")
-                await loop.run_in_executor(None, run_second_icegate_automation, data, ui_update_callback)
+                await loop.run_in_executor(None, run_second_icegate_automation, data, ui_update_callback,status_update_callback)
                 
             elif process_type == 'PROCESS_BRC':
                 self.ui_manager.update_status("▶ Running DGFT Automation", "info")
@@ -181,8 +193,22 @@ class WebSocketClient:
             
         except Exception as e:
             error_msg = str(e)
-            await self.send_status_update(session_id, 'failed', error_msg)
-            self.ui_manager.update_status(f"❌ Automation failed: {error_msg}", "error")
+            # ✅ Check if it's a user cancellation (more robust check)
+            is_user_cancellation = (
+                "UserCancelledAutomationException" in str(type(e).__name__) or
+                "Scrip Generation Cancelled" in error_msg or
+                "cancelled by user" in error_msg.lower() or
+                type(e).__name__ == "UserCancelledAutomationException"
+            )
+            if is_user_cancellation:
+                # User cancellation - status already sent, just update UI
+                self.ui_manager.update_status(f"⚠️ Automation cancelled by user", "warning")
+                print("ℹ️ Automation cancelled by user - 'scrip_canceled' status already sent")
+                print("✅ Exception handling completed for user cancellation")
+            else:
+                # Real failure - send failed status
+                await self.send_status_update(session_id, 'failed', error_msg)
+                self.ui_manager.update_status(f"❌ Automation failed: {error_msg}", "error")
     
     async def send_status_update(self, session_id, status, error_message=None):
         """Send status update to backend via WebSocket"""

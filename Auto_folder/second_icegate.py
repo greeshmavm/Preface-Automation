@@ -22,6 +22,11 @@ from selenium.webdriver.common.keys import Keys
 chromedriver_autoinstaller.install()
 from Auto_folder.api_client import get_api_client
 from desktop_app.config import API_SESSION_DATA
+
+class UserCancelledAutomationException(Exception):
+    """Raised when user explicitly cancels the automation"""
+    pass
+
 def show_loader_safe(driver, message="Automation running... please wait."):
     """Show a non-blocking loader overlay."""
     script = f"""
@@ -200,7 +205,7 @@ def login_to_icegate(driver, wait, username, password):
         raise
 
 
-def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
+def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_callback=None):
     """
     Handles navigation to Scrip tab, pagination, matching SBs, and API update
     for a single scheme.
@@ -456,8 +461,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
         show_loader_safe(driver, "⚠️ Unable to proceed. Process cancelled by user.")
         time.sleep(3)
         hide_loader(driver)
-        driver.quit()
-        return 0
+        raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
 
     print("✅ User confirmed data, proceeding with scrip generation...")
     show_loader_safe(driver, "Generating scrip number... please wait.")
@@ -735,7 +739,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
     return total_matched_rows
 
 
-def handle_scrip_generation(driver, wait, session_data,api_client):
+def handle_scrip_generation(driver, wait, session_data,api_client, status_callback=None):
     #Iterate through schemes, call processing, and navigate back.
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
     try:
@@ -812,7 +816,7 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             time.sleep(1)
             driver.switch_to.window(driver.window_handles[-1])
 
-            matched_count = process_scheme_data(driver, wait, sb_data, scheme_name,api_client)
+            matched_count = process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_callback)
 
             if matched_count > 0:
                 total_schemes_processed += 1
@@ -825,6 +829,10 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_CONTAINER_XPATH)))
             print(f"✅ Successfully returned to Scheme List for next iteration.")
 
+        except UserCancelledAutomationException:
+            # ✅ NEW: User cancellation - re-raise immediately without trying to navigate
+            print(f"⚠️ User cancelled automation for {scheme_name}. Stopping all processing.")
+            raise  # ✅ Re-raise to propagate to main()
         except Exception as e:
             print(f"❌ Failed to process or navigate back for {scheme_name}. Terminating loop. Error: {e}")
             try:
@@ -836,9 +844,10 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             break
 
 
-def main(data=None,api_client=None,ui_callback=None):
+def main(data=None,api_client=None,ui_callback=None, status_callback=None):
     #Main automation logic.
     driver = None
+    cancellation_occurred = False
     try:
         if data:
             print("✅ Received data from WebSocket trigger:")
@@ -1021,13 +1030,18 @@ def main(data=None,api_client=None,ui_callback=None):
         time.sleep(1)  # small pause to ensure JS executes properly
 
         show_loader_safe(driver, "⏳ scrip generation started... Please do not click or close this window.")
-        handle_scrip_generation(driver, wait, session_data,api_client)
+        handle_scrip_generation(driver, wait, session_data,api_client, status_callback)
         hide_loader(driver)
         show_loader_safe(driver, "✅ Scrip generated successfully!")
         time.sleep(3)
         hide_loader(driver)
 
         print("\n✅ Automation completed successfully!")
+    except UserCancelledAutomationException as e:
+        # ✅ NEW: Mark cancellation but don't call status_callback yet
+        print(f"ℹ️ User cancelled automation: {e}")
+        cancellation_occurred = True  
+        hide_loader(driver)
     except WebDriverException as e:
         print("❌ WebDriver Error:", e)
         raise
@@ -1049,13 +1063,25 @@ def main(data=None,api_client=None,ui_callback=None):
                 print("✅ Cleaned up temporary Chrome profile")
         except:
             pass
+        
+        if cancellation_occurred:
+            print("📤 Sending cancellation status after browser close...")
+            if status_callback:
+                try:
+                    status_callback('scrip_canceled', 'Scrip Generation Cancelled')
+                    print("📤 Status callback sent: scrip_canceled")
+                except Exception as callback_error:
+                    print(f"⚠️ Failed to send status callback: {callback_error}")
+            
+            # ✅ Now re-raise the exception to propagate to run_automation()
+            raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
 
 
-def run_second_icegate_automation(data=None,ui_callback=None):
+def run_second_icegate_automation(data=None,ui_callback=None, status_callback=None):
     print("  🚀 SECOND ICEGATE AUTOMATION - STARTING")
     
     api_client = get_api_client()
-    main(data,api_client,ui_callback)
+    main(data,api_client,ui_callback,status_callback)
     
     print("  ✅ SECOND ICEGATE AUTOMATION - COMPLETED")
     
