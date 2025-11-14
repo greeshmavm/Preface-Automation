@@ -349,6 +349,8 @@ def extract_scrip_data(driver, wait):
                     "scroll_type": scroll_type,
                     "amount": amount
                 })
+                print(f"🧾 Extracted SB: {sb_no} | Date: {sb_date} | Amount: {amount}")
+
                 
             except Exception as e:
                 print(f"  ⚠️ Error processing row on page {page_counter}: {e}")
