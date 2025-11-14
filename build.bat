@@ -17,6 +17,126 @@ if errorlevel 1 (
 echo Python found: 
 python --version
 
+REM =============================================================================
+REM Check and Install Tesseract OCR
+REM =============================================================================
+echo.
+echo ==================================
+echo Checking Tesseract OCR...
+echo ==================================
+
+where tesseract >nul 2>&1
+if errorlevel 1 (
+    echo.
+    echo ⚠️  WARNING: Tesseract OCR not found!
+    echo.
+    echo Tesseract is required for OCR functionality in your app.
+    echo.
+    set /p auto_install="Would you like to download and install Tesseract now? (y/n): "
+    
+    if /i "%auto_install%"=="y" (
+        echo.
+        echo ==================================
+        echo Installing Tesseract OCR
+        echo ==================================
+        echo.
+        echo 📥 Downloading Tesseract installer...
+        echo This may take a minute...
+        echo.
+        
+        REM Download Tesseract installer using PowerShell
+        powershell -Command "& {[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Write-Host 'Downloading from official source...'; Invoke-WebRequest -Uri 'https://digi.bib.uni-mannheim.de/tesseract/tesseract-ocr-w64-setup-5.3.3.20231005.exe' -OutFile 'tesseract-installer.exe' -UseBasicParsing}"
+        
+        if exist tesseract-installer.exe (
+            echo ✅ Download complete!
+            echo.
+            echo ==================================
+            echo 🔧 Starting Tesseract Installer
+            echo ==================================
+            echo.
+            echo IMPORTANT: Please complete the installation:
+            echo   1. Click "Next" through the installer
+            echo   2. ⚠️  CHECK the box "Add to PATH" during installation
+            echo   3. Complete the installation
+            echo   4. Wait for installer to finish
+            echo.
+            echo The script will wait for you to complete the installation...
+            echo.
+            pause
+            
+            REM Run installer and wait for completion
+            start /wait tesseract-installer.exe
+            
+            echo.
+            echo ==================================
+            echo Verifying Installation...
+            echo ==================================
+            
+            REM Wait a moment for PATH to update
+            timeout /t 3 /nobreak >nul
+            
+            REM Check if tesseract is now available
+            where tesseract >nul 2>&1
+            if errorlevel 1 (
+                echo.
+                echo ⚠️  Tesseract not found in PATH
+                echo.
+                echo This usually means:
+                echo   - You forgot to check "Add to PATH" box
+                echo   - You need to restart Command Prompt
+                echo.
+                echo To fix manually:
+                echo   1. Add to PATH: C:\Program Files\Tesseract-OCR
+                echo   2. Or restart this script in a new Command Prompt
+                echo.
+                set /p continue2="Continue building anyway? (y/n): "
+                if /i not "%continue2%"=="y" (
+                    del tesseract-installer.exe 2>nul
+                    exit /b 1
+                )
+            ) else (
+                echo.
+                echo ✅ Tesseract installed successfully!
+                tesseract --version
+                echo.
+            )
+            
+            REM Clean up installer
+            del tesseract-installer.exe 2>nul
+            
+        ) else (
+            echo.
+            echo ❌ Download failed!
+            echo.
+            echo Please download manually from:
+            echo https://github.com/UB-Mannheim/tesseract/wiki
+            echo.
+            echo After installing:
+            echo   1. Make sure to check "Add to PATH"
+            echo   2. Restart this script
+            echo.
+            set /p continue2="Continue building anyway? (y/n): "
+            if /i not "%continue2%"=="y" exit /b 1
+        )
+    ) else (
+        echo.
+        echo To install Tesseract manually:
+        echo   1. Download from: https://github.com/UB-Mannheim/tesseract/wiki
+        echo   2. Run the installer
+        echo   3. Make sure to check "Add to PATH" during installation
+        echo   4. Restart this script
+        echo.
+        set /p continue="Continue building anyway? (y/n): "
+        if /i not "%continue%"=="y" exit /b 1
+    )
+) else (
+    echo.
+    echo ✅ Tesseract OCR found!
+    tesseract --version
+)
+
+
+
 REM Step 1: Create virtual environment
 echo.
 echo Step 1: Creating virtual environment...
