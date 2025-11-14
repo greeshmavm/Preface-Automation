@@ -239,6 +239,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
         return 0
     total_matched_rows = 0
     page_counter = 1
+    checked_total_amount=0
 
     while True:
         try:
@@ -280,8 +281,8 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
 
                 is_match = (
                     sb_no in sb_numbers and
-                    row_port_code == port_code and
-                    sb_date and api_start <= sb_date <= api_end
+                    row_port_code == port_code 
+                    #sb_date and api_start <= sb_date <= api_end
                 )
 
                 if is_match:
@@ -317,7 +318,20 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
                             time.sleep(0.3)
                             if checkbox_input.is_selected():
                                 print(f"      ✅ Checkbox verified as CHECKED")
-                                total_matched_rows += 1
+                                try:
+                                    sb_no = cells[1].text.strip()
+                                    amt_text = cells[7].text.strip().replace(',', '').replace('₹', '')
+                                    if not amt_text:
+                                        print(f"⚠️ Empty sanctioned amount for SB {sb_no}")
+                                        continue
+
+                                    sanctioned_amount = float(amt_text)
+                                    checked_total_amount += sanctioned_amount
+                                    total_matched_rows += 1
+                                    print(f"✅ SB No: {sb_no} | Sanctioned Amount: ₹{sanctioned_amount:,.2f}")
+                                except Exception as e:
+                                    print("exception on checkbox selection", str(e))
+                                    pass
                             else:
                                 print(f"      ⚠️ Checkbox click may have failed - trying again")
                                 
@@ -328,15 +342,25 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
                                     time.sleep(0.3)
                                     
                                     if checkbox_input.is_selected():
-                                        print(f"      ✅ Checkbox checked via ActionChains")
-                                        total_matched_rows += 1
+                                        try:
+                                            sb_no = cells[1].text.strip()
+                                            amt_text = cells[7].text.strip().replace(',', '').replace('₹', '')
+                                            if not amt_text:
+                                                print(f"⚠️ Empty sanctioned amount for SB {sb_no}")
+                                                continue
+
+                                            sanctioned_amount = float(amt_text)
+                                            checked_total_amount += sanctioned_amount
+                                            total_matched_rows += 1
+                                            print(f"✅ SB No: {sb_no} | Sanctioned Amount: ₹{sanctioned_amount:,.2f}")
+                                        except:
+                                            pass
                                     else:
                                         print(f"      ❌ Checkbox still not checked after retry")
                                 except Exception as action_error:
                                     print(f"      ❌ ActionChains failed: {action_error}")
                         else:
-                            print(f"      ✅ Checkbox already checked")
-                            total_matched_rows += 1
+                            pass
                             
                     except Exception as checkbox_error:
                         print(f"      ❌ Error handling checkbox: {checkbox_error}")
@@ -362,273 +386,353 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client):
 
     print(f"\n✅ Total matched rows for {scheme_name}: {total_matched_rows}")
 
+
+    # --- Step: Fetch API comparison values ---
+    port_code = sb_data.get("port_code", "N/A")
+    api_total_amount = sb_data.get("total_amount", 0.0)
+    api_total_count = sb_data.get("total_count", 0)
+    print(f"total matched row",total_matched_rows)
+    print(f"checked amount",checked_total_amount)
+    # --- Step: Hide loader before showing modal ---
+    hide_loader(driver)
+
+    # --- Step: Inject confirmation modal ---
+    modal_script = f"""
+    if (!document.getElementById('confirmModal')) {{
+        var overlay = document.createElement('div');
+        overlay.id = 'confirmModal';
+        overlay.style.position = 'fixed';
+        overlay.style.top = '0';
+        overlay.style.left = '0';
+        overlay.style.width = '100%';
+        overlay.style.height = '100%';
+        overlay.style.backgroundColor = 'rgba(0, 0, 0, 0.6)';
+        overlay.style.zIndex = '999999';
+        overlay.style.display = 'flex';
+        overlay.style.alignItems = 'center';
+        overlay.style.justifyContent = 'center';
+        overlay.innerHTML = `
+            <div style="background: white; color: black; padding: 25px 35px; border-radius: 12px; width: 420px; text-align: center; font-family: Arial, sans-serif;">
+                <h3 style="margin-bottom: 10px;">Confirm Scrip Generation</h3>
+                <p><b>Port Code:</b> {port_code}</p>
+                <p><b>Shipping bill Count:</b> {api_total_count}</p>
+                <p><b>Checked SB Count:</b> {total_matched_rows}</p>
+                <p><b>Preface_Total Amount:</b> ₹{api_total_amount:,.2f}</p>
+                <p><b>Icegate_Total Amount:</b> ₹{checked_total_amount:,.2f}</p>
+                <p style="margin-top: 10px; color: #555;">Please confirm if the above data matches.</p>
+                <div style="margin-top: 20px; display: flex; justify-content: space-around;">
+                    <button id="confirmOk" style="padding: 8px 18px; background-color: #28a745; color: white; border: none; border-radius: 6px; cursor: pointer;">Confirm</button>
+                    <button id="confirmCancel" style="padding: 8px 18px; background-color: #dc3545; color: white; border: none; border-radius: 6px; cursor: pointer;">Cancel</button>
+                </div>
+            </div>`;
+        document.body.appendChild(overlay);
+        document.getElementById('confirmOk').onclick = function() {{
+            window.userConfirmation = 'ok';
+            overlay.remove();
+        }};
+        document.getElementById('confirmCancel').onclick = function() {{
+            window.userConfirmation = 'cancel';
+            overlay.remove();
+        }};
+    }}
+    """
+    driver.execute_script(modal_script)
+
+    # --- Step: Wait for manual user response ---
+    print("⏸ Waiting for user confirmation on modal...")
+    user_choice = None
+    while user_choice is None:
+        try:
+            choice = driver.execute_script("return window.userConfirmation || null;")
+            if choice in ["ok", "cancel"]:
+                user_choice = choice
+            else:
+                time.sleep(1)
+        except Exception:
+            time.sleep(1)
+
+    if user_choice == "cancel":
+        print("❌ User cancelled confirmation. Aborting process.")
+        show_loader_safe(driver, "⚠️ Unable to proceed. Process cancelled by user.")
+        time.sleep(3)
+        hide_loader(driver)
+        driver.quit()
+        return 0
+
+    print("✅ User confirmed data, proceeding with scrip generation...")
+    show_loader_safe(driver, "Generating scrip number... please wait.")
+    time.sleep(1)
+
+
+
     # ========================================================================
     # PRODUCTION CODE: Generate Scrip by Clicking Button and Extract from Modal
     # ========================================================================
-    if total_matched_rows > 0:
-        try:
-            # Step 1: Click "Create Scrip" button
-            print("\n🔘 [STEP 1/5] Waiting for 'Create Scrip' button to be clickable...")
-            try:
-                create_scrip = wait.until(
-                    EC.element_to_be_clickable((By.XPATH, "//button[normalize-space()='Create Scrip']"))
-                )
-                print("✅ 'Create Scrip' button found!")
+    # if total_matched_rows > 0:
+    #     try:
+    #         # Step 1: Click "Create Scrip" button
+    #         print("\n🔘 [STEP 1/5] Waiting for 'Create Scrip' button to be clickable...")
+    #         try:
+    #             create_scrip = wait.until(
+    #                 EC.element_to_be_clickable((By.XPATH, "//button[normalize-space()='Create Scrip']"))
+    #             )
+    #             print("✅ 'Create Scrip' button found!")
                 
-                # Scroll button into view
-                driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", create_scrip)
-                time.sleep(1)
+    #             # Scroll button into view
+    #             driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", create_scrip)
+    #             time.sleep(1)
                 
-                # Click button
-                create_scrip.click()
-                print("✅ 'Create Scrip' button clicked successfully!")
+    #             # Click button
+    #             create_scrip.click()
+    #             print("✅ 'Create Scrip' button clicked successfully!")
                 
-            except TimeoutException:
-                print("❌ [ERROR] 'Create Scrip' button not found within timeout period")
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
-            except Exception as btn_error:
-                print(f"❌ [ERROR] Failed to click 'Create Scrip' button: {btn_error}")
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #         except TimeoutException:
+    #             print("❌ [ERROR] 'Create Scrip' button not found within timeout period")
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
+    #         except Exception as btn_error:
+    #             print(f"❌ [ERROR] Failed to click 'Create Scrip' button: {btn_error}")
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
 
-            # Step 2: Wait for modal to appear (FIXED - handles Angular animation)
-            print("\n🪟 [STEP 2/5] Waiting for scrip modal to appear...")
+    #         # Step 2: Wait for modal to appear (FIXED - handles Angular animation)
+    #         print("\n🪟 [STEP 2/5] Waiting for scrip modal to appear...")
             
-            # Brief pause for click to register
-            time.sleep(1)
+    #         # Brief pause for click to register
+    #         time.sleep(1)
             
-            try:
-                # Wait for mat-dialog-container to be present in DOM
-                print("   Looking for modal in DOM...")
-                modal = WebDriverWait(driver, 10).until(
-                    EC.presence_of_element_located(
-                        (By.XPATH, "//mat-dialog-container[@role='dialog']")
-                    )
-                )
-                print("   ✅ Modal found in DOM")
+    #         try:
+    #             # Wait for mat-dialog-container to be present in DOM
+    #             print("   Looking for modal in DOM...")
+    #             modal = WebDriverWait(driver, 10).until(
+    #                 EC.presence_of_element_located(
+    #                     (By.XPATH, "//mat-dialog-container[@role='dialog']")
+    #                 )
+    #             )
+    #             print("   ✅ Modal found in DOM")
                 
-                # Wait for Angular Material animation to complete
-                print("   ⏳ Waiting for modal animation to complete...")
-                time.sleep(1.5)  # Standard Angular Material animation duration
+    #             # Wait for Angular Material animation to complete
+    #             print("   ⏳ Waiting for modal animation to complete...")
+    #             time.sleep(1.5)  # Standard Angular Material animation duration
                 
-                # Verify modal is now visible
-                if modal.is_displayed():
-                    print("✅ Scrip modal is visible and ready!")
-                else:
-                    print("   ⚠️ Modal in DOM but not visible, waiting longer...")
-                    WebDriverWait(driver, 5).until(
-                        lambda d: modal.is_displayed()
-                    )
-                    print("✅ Modal is now visible!")
+    #             # Verify modal is now visible
+    #             if modal.is_displayed():
+    #                 print("✅ Scrip modal is visible and ready!")
+    #             else:
+    #                 print("   ⚠️ Modal in DOM but not visible, waiting longer...")
+    #                 WebDriverWait(driver, 5).until(
+    #                     lambda d: modal.is_displayed()
+    #                 )
+    #                 print("✅ Modal is now visible!")
                 
-            except TimeoutException:
-                print("❌ [ERROR] Scrip modal did not appear in DOM within 10 seconds")
-                print("   → Checking for error messages...")
+    #         except TimeoutException:
+    #             print("❌ [ERROR] Scrip modal did not appear in DOM within 10 seconds")
+    #             print("   → Checking for error messages...")
                 
-                # Check for error messages on page
-                try:
-                    error_msg = driver.find_element(
-                        By.XPATH, 
-                        "//div[contains(@class, 'alert-danger') or contains(@class, 'error')]"
-                    )
-                    if error_msg.is_displayed():
-                        print(f"   ⚠️ Error message found: {error_msg.text}")
-                except NoSuchElementException:
-                    print("   → No error message found")
+    #             # Check for error messages on page
+    #             try:
+    #                 error_msg = driver.find_element(
+    #                     By.XPATH, 
+    #                     "//div[contains(@class, 'alert-danger') or contains(@class, 'error')]"
+    #                 )
+    #                 if error_msg.is_displayed():
+    #                     print(f"   ⚠️ Error message found: {error_msg.text}")
+    #             except NoSuchElementException:
+    #                 print("   → No error message found")
                 
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
                 
-            except Exception as modal_error:
-                print(f"❌ [ERROR] Failed to detect modal: {modal_error}")
-                import traceback
-                traceback.print_exc()
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #         except Exception as modal_error:
+    #             print(f"❌ [ERROR] Failed to detect modal: {modal_error}")
+    #             import traceback
+    #             traceback.print_exc()
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
 
-            # Step 3: Extract Scrip Number from modal (FIXED - improved XPath)
-            print("\n🔎 [STEP 3/5] Extracting Scrip Number from modal...")
-            try:
-                # Method 1: Extract only direct text (exclude copy icon)
-                print("   Trying primary XPath (direct text extraction)...")
-                try:
-                    scrip_container = WebDriverWait(driver, 5).until(
-                        EC.presence_of_element_located(
-                            (By.XPATH, "//div[contains(@class, 'scrip-number')]//div[contains(@class, 'pl-2')]")
-                        )
-                    )
-                    # Get only direct text content, ignoring child elements
-                    scrip_no = driver.execute_script(
-                        "return arguments[0].childNodes[0].textContent.trim();", 
-                        scrip_container
-                    )
-                    print(f"   ✅ Found via direct text extraction")
+    #         # Step 3: Extract Scrip Number from modal (FIXED - improved XPath)
+    #         print("\n🔎 [STEP 3/5] Extracting Scrip Number from modal...")
+    #         try:
+    #             # Method 1: Extract only direct text (exclude copy icon)
+    #             print("   Trying primary XPath (direct text extraction)...")
+    #             try:
+    #                 scrip_container = WebDriverWait(driver, 5).until(
+    #                     EC.presence_of_element_located(
+    #                         (By.XPATH, "//div[contains(@class, 'scrip-number')]//div[contains(@class, 'pl-2')]")
+    #                     )
+    #                 )
+    #                 # Get only direct text content, ignoring child elements
+    #                 scrip_no = driver.execute_script(
+    #                     "return arguments[0].childNodes[0].textContent.trim();", 
+    #                     scrip_container
+    #                 )
+    #                 print(f"   ✅ Found via direct text extraction")
                     
-                except (TimeoutException, Exception):
-                    # Method 2: Fallback to text-based approach
-                    print("   ⚠️ Primary method failed, trying fallback...")
-                    scrip_no_elem = WebDriverWait(driver, 5).until(
-                        EC.presence_of_element_located(
-                            (By.XPATH, "//div[contains(text(), 'Scrip Number')]/following-sibling::div")
-                        )
-                    )
-                    # Use JS to get direct text only
-                    scrip_no = driver.execute_script(
-                        "return arguments[0].childNodes[0].textContent.trim();", 
-                        scrip_no_elem
-                    )
-                    print(f"   ✅ Found via fallback method")
+    #             except (TimeoutException, Exception):
+    #                 # Method 2: Fallback to text-based approach
+    #                 print("   ⚠️ Primary method failed, trying fallback...")
+    #                 scrip_no_elem = WebDriverWait(driver, 5).until(
+    #                     EC.presence_of_element_located(
+    #                         (By.XPATH, "//div[contains(text(), 'Scrip Number')]/following-sibling::div")
+    #                     )
+    #                 )
+    #                 # Use JS to get direct text only
+    #                 scrip_no = driver.execute_script(
+    #                     "return arguments[0].childNodes[0].textContent.trim();", 
+    #                     scrip_no_elem
+    #                 )
+    #                 print(f"   ✅ Found via fallback method")
                 
-                # Validate scrip number
-                if not scrip_no:
-                    raise ValueError("Scrip number element found but text is empty")
+    #             # Validate scrip number
+    #             if not scrip_no:
+    #                 raise ValueError("Scrip number element found but text is empty")
                 
-                # Verify format (should be numeric)
-                if not scrip_no.replace('-', '').replace('/', '').isdigit():
-                    print(f"   ⚠️ Warning: Scrip number has unexpected format: {scrip_no}")
+    #             # Verify format (should be numeric)
+    #             if not scrip_no.replace('-', '').replace('/', '').isdigit():
+    #                 print(f"   ⚠️ Warning: Scrip number has unexpected format: {scrip_no}")
                 
-                print(f"✅ Scrip Number extracted successfully: {scrip_no}")
+    #             print(f"✅ Scrip Number extracted successfully: {scrip_no}")
                 
-            except TimeoutException:
-                print("❌ [ERROR] Scrip Number element not found in modal")
-                print("   → Modal opened but scrip number element is missing")
+    #         except TimeoutException:
+    #             print("❌ [ERROR] Scrip Number element not found in modal")
+    #             print("   → Modal opened but scrip number element is missing")
                 
-                # Debug: Print modal content
-                try:
-                    modal_text = modal.text
-                    print(f"   → Modal content: {modal_text[:200]}...")
-                except:
-                    pass
+    #             # Debug: Print modal content
+    #             try:
+    #                 modal_text = modal.text
+    #                 print(f"   → Modal content: {modal_text[:200]}...")
+    #             except:
+    #                 pass
                 
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
                 
-            except ValueError as val_error:
-                print(f"❌ [ERROR] {val_error}")
-                print("   → Scrip number element exists but contains no text")
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #         except ValueError as val_error:
+    #             print(f"❌ [ERROR] {val_error}")
+    #             print("   → Scrip number element exists but contains no text")
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
                 
-            except Exception as scrip_error:
-                print(f"❌ [ERROR] Failed to extract scrip number: {scrip_error}")
-                import traceback
-                traceback.print_exc()
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #         except Exception as scrip_error:
+    #             print(f"❌ [ERROR] Failed to extract scrip number: {scrip_error}")
+    #             import traceback
+    #             traceback.print_exc()
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
 
-            # Step 4: Close the modal
-            print("\n🚪 [STEP 4/5] Attempting to close modal...")
-            try:
-                close_btn = modal.find_element(By.XPATH, ".//span[@class='material-icons pointer']")
-                driver.execute_script("arguments[0].click();", close_btn)
-                print("✅ Modal closed successfully")
-                time.sleep(1)
+    #         # Step 4: Close the modal
+    #         print("\n🚪 [STEP 4/5] Attempting to close modal...")
+    #         try:
+    #             close_btn = modal.find_element(By.XPATH, ".//span[@class='material-icons pointer']")
+    #             driver.execute_script("arguments[0].click();", close_btn)
+    #             print("✅ Modal closed successfully")
+    #             time.sleep(1)
                 
-            except NoSuchElementException:
-                print("⚠️ [WARNING] Close button not found in modal")
-                print("   → Trying alternative close methods...")
+    #         except NoSuchElementException:
+    #             print("⚠️ [WARNING] Close button not found in modal")
+    #             print("   → Trying alternative close methods...")
                 
-                # Try alternative close methods
-                try:
-                    # Method 1: ESC key
-                    from selenium.webdriver.common.keys import Keys
-                    modal.send_keys(Keys.ESCAPE)
-                    print("   ✅ Modal closed using ESC key")
-                    time.sleep(1)
-                except:
-                    try:
-                        # Method 2: Click backdrop
-                        backdrop = driver.find_element(By.CSS_SELECTOR, ".cdk-overlay-backdrop")
-                        backdrop.click()
-                        print("   ✅ Modal closed by clicking backdrop")
-                        time.sleep(1)
-                    except:
-                        print("   ⚠️ Could not close modal, but continuing anyway...")
+    #             # Try alternative close methods
+    #             try:
+    #                 # Method 1: ESC key
+    #                 from selenium.webdriver.common.keys import Keys
+    #                 modal.send_keys(Keys.ESCAPE)
+    #                 print("   ✅ Modal closed using ESC key")
+    #                 time.sleep(1)
+    #             except:
+    #                 try:
+    #                     # Method 2: Click backdrop
+    #                     backdrop = driver.find_element(By.CSS_SELECTOR, ".cdk-overlay-backdrop")
+    #                     backdrop.click()
+    #                     print("   ✅ Modal closed by clicking backdrop")
+    #                     time.sleep(1)
+    #                 except:
+    #                     print("   ⚠️ Could not close modal, but continuing anyway...")
                         
-            except Exception as close_error:
-                print(f"⚠️ [WARNING] Could not close modal: {close_error}")
-                print("   → Continuing with API update anyway...")
+    #         except Exception as close_error:
+    #             print(f"⚠️ [WARNING] Could not close modal: {close_error}")
+    #             print("   → Continuing with API update anyway...")
 
-            # Step 5: Send Scrip Number to API
-            print(f"\n📤 [STEP 5/5] Sending Scrip Number to API...")
-            payload = {
-                "port_code_id": port_code_id,
-                "scrip_code": scrip_no
-            }
+    #         # Step 5: Send Scrip Number to API
+    #         print(f"\n📤 [STEP 5/5] Sending Scrip Number to API...")
+    #         payload = {
+    #             "port_code_id": port_code_id,
+    #             "scrip_code": scrip_no
+    #         }
             
-            print(f"   Payload: {json.dumps(payload, indent=2)}")
-            print(f"   Endpoint: {API_UPDATE_SCRIP}")
+    #         print(f"   Payload: {json.dumps(payload, indent=2)}")
+    #         print(f"   Endpoint: {API_UPDATE_SCRIP}")
             
-            try:
-                resp = api_client.post(
-                   API_UPDATE_SCRIP,
-                   json=payload,
-                   timeout=10
-                )
-                resp.raise_for_status()
+    #         try:
+    #             resp = api_client.post(
+    #                API_UPDATE_SCRIP,
+    #                json=payload,
+    #                timeout=10
+    #             )
+    #             resp.raise_for_status()
                 
-                print(f"✅ API Update Successful!")
-                print(f"   Status Code: {resp.status_code}")
+    #             print(f"✅ API Update Successful!")
+    #             print(f"   Status Code: {resp.status_code}")
                 
-                try:
-                    response_json = resp.json()
-                    print(f"   Response: {json.dumps(response_json, indent=2)}")
-                except json.JSONDecodeError:
-                    print(f"   Response (text): {resp.text}")
+    #             try:
+    #                 response_json = resp.json()
+    #                 print(f"   Response: {json.dumps(response_json, indent=2)}")
+    #             except json.JSONDecodeError:
+    #                 print(f"   Response (text): {resp.text}")
                     
-            except requests.exceptions.Timeout:
-                print(f"❌ [ERROR] API request timed out after 10 seconds")
-                print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+    #         except requests.exceptions.Timeout:
+    #             print(f"❌ [ERROR] API request timed out after 10 seconds")
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
                 
-            except requests.exceptions.HTTPError as http_error:
-                print(f"❌ [ERROR] API request failed with HTTP error: {http_error}")
-                print(f"   Status Code: {resp.status_code}")
-                try:
-                    error_response = resp.json()
-                    print(f"   Error Response: {json.dumps(error_response, indent=2)}")
-                except:
-                    print(f"   Error Response (text): {resp.text}")
-                print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+    #         except requests.exceptions.HTTPError as http_error:
+    #             print(f"❌ [ERROR] API request failed with HTTP error: {http_error}")
+    #             print(f"   Status Code: {resp.status_code}")
+    #             try:
+    #                 error_response = resp.json()
+    #                 print(f"   Error Response: {json.dumps(error_response, indent=2)}")
+    #             except:
+    #                 print(f"   Error Response (text): {resp.text}")
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
                 
-            except requests.exceptions.RequestException as req_error:
-                print(f"❌ [ERROR] API request failed: {req_error}")
-                print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+    #         except requests.exceptions.RequestException as req_error:
+    #             print(f"❌ [ERROR] API request failed: {req_error}")
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
                 
-            except Exception as api_error:
-                print(f"❌ [ERROR] Unexpected error during API call: {api_error}")
-                import traceback
-                traceback.print_exc()
-                print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+    #         except Exception as api_error:
+    #             print(f"❌ [ERROR] Unexpected error during API call: {api_error}")
+    #             import traceback
+    #             traceback.print_exc()
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
 
-        except Exception as e:
-            print(f"\n❌ [CRITICAL ERROR] Unexpected error in scrip generation process: {e}")
-            import traceback
-            traceback.print_exc()
-            print("   → Skipping API update for this scheme")
-            return total_matched_rows
+    #     except Exception as e:
+    #         print(f"\n❌ [CRITICAL ERROR] Unexpected error in scrip generation process: {e}")
+    #         import traceback
+    #         traceback.print_exc()
+    #         print("   → Skipping API update for this scheme")
+    #         return total_matched_rows
 
     # ========================================================================
     # TESTING CODE (COMMENTED): Static Scrip Generation
     # Uncomment this block for testing without clicking "Create Scrip" button
     # ========================================================================
-    # if total_matched_rows > 0:
-    #     print("\n🧪 [TESTING MODE] Generating static scrip number...")
-    #     scrip_code = f"SCR{random.randint(100000, 999999)}"
-    #     payload = {"port_code_id": port_code_id, "scrip_code": scrip_code}
-    #     print(f"📤 Sending Static Scrip Code: {scrip_code} → API ...")
-    #     try:
-    #         resp = api_client.post(
-    #             API_UPDATE_SCRIP,
-    #             json=payload,
-    #             timeout=10
-    #         )
-    #         resp.raise_for_status()
-    #         print("✅ API Update Response:", resp.json())
-    #     except Exception as e:
-    #         print(f"❌ Failed to send update: {e}")
+    if total_matched_rows > 0:
+        print("\n🧪 [TESTING MODE] Generating static scrip number...")
+        scrip_code = f"SCR{random.randint(100000, 999999)}"
+        payload = {"port_code_id": port_code_id, "scrip_code": scrip_code,"checked_total_amount": checked_total_amount,
+        "checked_total_count": total_matched_rows}
+        print(f"📤 Sending Static Scrip Code: {scrip_code} → API ...")
+        try:
+            resp = api_client.post(
+                API_UPDATE_SCRIP,
+                json=payload,
+                timeout=10
+            )
+            resp.raise_for_status()
+            print("✅ API Update Response:", resp.json())
+        except Exception as e:
+            print(f"❌ Failed to send update: {e}")
 
-    # return total_matched_rows
+    return total_matched_rows
 
 
 def handle_scrip_generation(driver, wait, session_data,api_client):
