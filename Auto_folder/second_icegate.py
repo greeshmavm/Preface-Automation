@@ -391,7 +391,8 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
 
     print(f"\n✅ Total matched rows for {scheme_name}: {total_matched_rows}")
 
-
+    if total_matched_rows == 0:
+        return total_matched_rows
     # --- Step: Fetch API comparison values ---
     port_code = sb_data.get("port_code", "N/A")
     api_total_amount = sb_data.get("total_amount", 0.0)
