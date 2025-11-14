@@ -32,6 +32,227 @@ esac
 echo -e "${BLUE}Platform: ${PLATFORM}${NC}"
 echo ""
 
+# =============================================================================
+# Check and Install Tesseract OCR
+# =============================================================================
+echo ""
+echo "=================================="
+echo "Checking Tesseract OCR..."
+echo "=================================="
+
+if command -v tesseract &> /dev/null; then
+    echo -e "${GREEN}✅ Tesseract OCR found: $(tesseract --version 2>&1 | head -n1)${NC}"
+else
+    echo -e "${YELLOW}⚠️  WARNING: Tesseract OCR not found!${NC}"
+    echo ""
+    echo "Tesseract is required for OCR functionality in your app."
+    echo ""
+    
+    read -p "Would you like to install Tesseract now? (y/n): " auto_install
+    
+    if [ "$auto_install" = "y" ] || [ "$auto_install" = "Y" ]; then
+        echo ""
+        echo "=================================="
+        echo "Installing Tesseract OCR"
+        echo "=================================="
+        echo ""
+        
+        if [ "$PLATFORM" = "macOS" ]; then
+            # =========================================================
+            # macOS Installation
+            # =========================================================
+            echo "📥 Installing Tesseract for macOS..."
+            
+            # Check if Homebrew is installed
+            if command -v brew &> /dev/null; then
+                echo -e "${GREEN}✅ Homebrew found${NC}"
+                echo ""
+                echo "Installing Tesseract via Homebrew..."
+                brew install tesseract
+                
+                if [ $? -eq 0 ]; then
+                    echo ""
+                    echo -e "${GREEN}✅ Tesseract installed successfully!${NC}"
+                    tesseract --version 2>&1 | head -n1
+                else
+                    echo ""
+                    echo -e "${RED}❌ Installation failed${NC}"
+                    echo "Please try manually: brew install tesseract"
+                    read -p "Continue anyway? (y/n): " continue_build
+                    if [ "$continue_build" != "y" ]; then
+                        exit 1
+                    fi
+                fi
+            else
+                echo -e "${YELLOW}Homebrew not found. Installing Homebrew first...${NC}"
+                echo "This may take a few minutes..."
+                echo ""
+                
+                /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+                
+                if [ $? -eq 0 ]; then
+                    echo ""
+                    echo -e "${GREEN}✅ Homebrew installed${NC}"
+                    echo ""
+                    echo "Now installing Tesseract..."
+                    brew install tesseract
+                    
+                    if [ $? -eq 0 ]; then
+                        echo ""
+                        echo -e "${GREEN}✅ Tesseract installed successfully!${NC}"
+                        tesseract --version 2>&1 | head -n1
+                    else
+                        echo ""
+                        echo -e "${RED}❌ Tesseract installation failed${NC}"
+                        read -p "Continue anyway? (y/n): " continue_build
+                        if [ "$continue_build" != "y" ]; then
+                            exit 1
+                        fi
+                    fi
+                else
+                    echo ""
+                    echo -e "${RED}❌ Failed to install Homebrew${NC}"
+                    echo ""
+                    echo "Please install manually:"
+                    echo "  1. Install Homebrew: /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+                    echo "  2. Install Tesseract: brew install tesseract"
+                    read -p "Continue anyway? (y/n): " continue_build
+                    if [ "$continue_build" != "y" ]; then
+                        exit 1
+                    fi
+                fi
+            fi
+            
+        elif [ "$PLATFORM" = "Linux" ]; then
+            # =========================================================
+            # Linux Installation
+            # =========================================================
+            echo "📥 Installing Tesseract for Linux..."
+            echo "Detecting package manager..."
+            echo ""
+            
+            # Detect and use appropriate package manager
+            if command -v apt-get &> /dev/null; then
+                echo -e "${CYAN}Using apt-get (Debian/Ubuntu)${NC}"
+                echo ""
+                sudo apt-get update
+                sudo apt-get install -y tesseract-ocr
+                
+                if [ $? -eq 0 ]; then
+                    echo ""
+                    echo -e "${GREEN}✅ Tesseract installed successfully!${NC}"
+                    tesseract --version 2>&1 | head -n1
+                else
+                    echo ""
+                    echo -e "${RED}❌ Installation failed${NC}"
+                    echo "Please try manually: sudo apt-get install tesseract-ocr"
+                    read -p "Continue anyway? (y/n): " continue_build
+                    if [ "$continue_build" != "y" ]; then
+                        exit 1
+                    fi
+                fi
+                
+            elif command -v yum &> /dev/null; then
+                echo -e "${CYAN}Using yum (RHEL/CentOS)${NC}"
+                echo ""
+                sudo yum install -y tesseract
+                
+                if [ $? -eq 0 ]; then
+                    echo ""
+                    echo -e "${GREEN}✅ Tesseract installed successfully!${NC}"
+                    tesseract --version 2>&1 | head -n1
+                else
+                    echo ""
+                    echo -e "${RED}❌ Installation failed${NC}"
+                    read -p "Continue anyway? (y/n): " continue_build
+                    if [ "$continue_build" != "y" ]; then
+                        exit 1
+                    fi
+                fi
+                
+            elif command -v dnf &> /dev/null; then
+                echo -e "${CYAN}Using dnf (Fedora)${NC}"
+                echo ""
+                sudo dnf install -y tesseract
+                
+                if [ $? -eq 0 ]; then
+                    echo ""
+                    echo -e "${GREEN}✅ Tesseract installed successfully!${NC}"
+                    tesseract --version 2>&1 | head -n1
+                else
+                    echo ""
+                    echo -e "${RED}❌ Installation failed${NC}"
+                    read -p "Continue anyway? (y/n): " continue_build
+                    if [ "$continue_build" != "y" ]; then
+                        exit 1
+                    fi
+                fi
+                
+            elif command -v pacman &> /dev/null; then
+                echo -e "${CYAN}Using pacman (Arch Linux)${NC}"
+                echo ""
+                sudo pacman -S --noconfirm tesseract
+                
+                if [ $? -eq 0 ]; then
+                    echo ""
+                    echo -e "${GREEN}✅ Tesseract installed successfully!${NC}"
+                    tesseract --version 2>&1 | head -n1
+                else
+                    echo ""
+                    echo -e "${RED}❌ Installation failed${NC}"
+                    read -p "Continue anyway? (y/n): " continue_build
+                    if [ "$continue_build" != "y" ]; then
+                        exit 1
+                    fi
+                fi
+            else
+                echo -e "${RED}❌ Could not detect package manager${NC}"
+                echo ""
+                echo "Please install Tesseract manually:"
+                echo "  Ubuntu/Debian: sudo apt-get install tesseract-ocr"
+                echo "  Fedora/RHEL:   sudo yum install tesseract"
+                echo "  Arch Linux:    sudo pacman -S tesseract"
+                echo ""
+                read -p "Continue anyway? (y/n): " continue_build
+                if [ "$continue_build" != "y" ]; then
+                    exit 1
+                fi
+            fi
+        fi
+        
+        # Verify installation
+        echo ""
+        echo "Verifying Tesseract installation..."
+        if command -v tesseract &> /dev/null; then
+            echo -e "${GREEN}✅ Verification successful!${NC}"
+            echo "   $(tesseract --version 2>&1 | head -n1)"
+        else
+            echo -e "${YELLOW}⚠️  Tesseract not found. You may need to restart terminal.${NC}"
+        fi
+        
+    else
+        echo ""
+        echo "To install Tesseract manually:"
+        if [ "$PLATFORM" = "macOS" ]; then
+            echo "  brew install tesseract"
+        else
+            echo "  sudo apt-get install tesseract-ocr     # Ubuntu/Debian"
+            echo "  sudo yum install tesseract             # RHEL/CentOS"
+            echo "  sudo dnf install tesseract             # Fedora"
+            echo "  sudo pacman -S tesseract               # Arch"
+        fi
+        echo ""
+        read -p "Continue anyway? (y/n): " continue_build
+        if [ "$continue_build" != "y" ]; then
+            exit 1
+        fi
+    fi
+fi
+
+
+# end tessarat installation
+
+
 # Step 1: Create virtual environment
 echo -e "${YELLOW}Step 1: Creating virtual environment...${NC}"
 if [ -d "build_env" ]; then
