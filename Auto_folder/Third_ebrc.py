@@ -768,7 +768,12 @@ def main(data=None,api_client=None,ui_callback=None):
                 print("⚠️ IEC Number could not be fetched. Will continue without it.")
                 iec_number = None
             sb_data = fetch_sb_details(session_data,api_client)
-            if not sb_data or 'sb_no_list' not in sb_data:
+            if (
+                not sb_data or 
+                'sb_no_list' not in sb_data or
+                not isinstance(sb_data['sb_no_list'], list) or 
+                len(sb_data['sb_no_list']) == 0
+            ):
                 raise Exception("Failed to fetch valid SB details (sb_no_list) from API")
             try:
                 services_menu = wait.until(
