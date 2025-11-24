@@ -3,6 +3,7 @@ Main Entry Point for Desktop App
 """
 import asyncio
 import threading
+import chromedriver_autoinstaller
 from desktop_app.auth_manager import AuthManager
 from desktop_app.websocket_client import WebSocketClient
 from desktop_app.ui_manager import UIManager
@@ -14,6 +15,16 @@ class DesktopApp:
         self.ui_manager = None
         self.ws_client = None
         self.loop = None
+        self._ensure_chromedriver()
+        
+    def _ensure_chromedriver(self):
+        """Ensure ChromeDriver is installed once on app startup"""
+        try:
+            print("🔧 Verifying ChromeDriver installation...")
+            chromedriver_autoinstaller.install()
+            print("✅ ChromeDriver ready")
+        except Exception as e:
+            print(f"⚠️ ChromeDriver installation warning: {e}")
     
     def start_websocket(self):
         """Start WebSocket client in asyncio event loop"""

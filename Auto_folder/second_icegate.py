@@ -19,7 +19,6 @@ from selenium.webdriver.common.by import By
 import chromedriver_autoinstaller
 from selenium.webdriver import ActionChains
 from selenium.webdriver.common.keys import Keys
-chromedriver_autoinstaller.install()
 from Auto_folder.api_client import get_api_client
 from desktop_app.config import API_SESSION_DATA
 
@@ -911,9 +910,15 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
+            print("✅ Chrome driver initialized via webdriver_manager")
         except Exception as e:
-            chromedriver_autoinstaller.install()
-            driver = webdriver.Chrome(options=chrome_opts)
+            print(f"⚠️ webdriver_manager failed: {e}, trying direct initialization...")
+            try:
+                driver = webdriver.Chrome(options=chrome_opts)
+                print("✅ Chrome driver initialized directly")
+            except Exception as e2:
+                print(f"❌ Direct initialization also failed: {e2}")
+                raise Exception(f"Failed to initialize Chrome driver: {e2}")
         # driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)

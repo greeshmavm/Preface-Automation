@@ -17,8 +17,6 @@ import chromedriver_autoinstaller
 from Auto_folder.api_client import get_api_client
 from desktop_app.config import API_SESSION_DATA
 
-chromedriver_autoinstaller.install()
-
 # =========================================================
 # Loader overlay utilities (unchanged)
 # =========================================================
@@ -690,10 +688,13 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
             driver = webdriver.Chrome(service=service, options=chrome_opts)
             print("✅ Chrome driver initialized via webdriver_manager")
         except Exception as e:
-            print(f"⚠️ webdriver_manager failed: {e}")
-            chromedriver_autoinstaller.install()
-            driver = webdriver.Chrome(options=chrome_opts)
-            print("✅ Chrome driver initialized via chromedriver_autoinstaller")
+            print(f"⚠️ webdriver_manager failed: {e}, trying direct initialization...")
+            try:
+                driver = webdriver.Chrome(options=chrome_opts)
+                print("✅ Chrome driver initialized directly")
+            except Exception as e2:
+                print(f"❌ Direct initialization also failed: {e2}")
+                raise Exception(f"Failed to initialize Chrome driver: {e2}")
         
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)

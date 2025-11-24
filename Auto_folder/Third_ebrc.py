@@ -19,7 +19,7 @@ from webdriver_manager.chrome import ChromeDriverManager
 import chromedriver_autoinstaller
 from desktop_app.config import API_SESSION_DATA,EXPECTED_CAPTCHA_LENGTH
 from Auto_folder.api_client import get_api_client
-chromedriver_autoinstaller.install()
+
 def show_loader_safe(driver, message="Automation running... please wait."):
     """Show a non-blocking loader overlay."""
     script = f"""
@@ -722,17 +722,18 @@ def main(data=None,api_client=None,ui_callback=None):
         chrome_opts.add_experimental_option('excludeSwitches', ['enable-logging'])
         
         print(f"🔧 Chrome profile directory: {user_data_dir}")
-
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
+            print("✅ Chrome driver initialized via webdriver_manager")
         except Exception as e:
-            print(f"⚠️ webdriver_manager failed: {e}")
-            print("🔄 Trying chromedriver_autoinstaller...")
-            chromedriver_autoinstaller.install()
-            driver = webdriver.Chrome(options=chrome_opts)
-            print("✅ Chrome driver initialized via chromedriver_autoinstaller")
-        
+            print(f"⚠️ webdriver_manager failed: {e}, trying direct initialization...")
+            try:
+                driver = webdriver.Chrome(options=chrome_opts)
+                print("✅ Chrome driver initialized directly")
+            except Exception as e2:
+                print(f"❌ Direct initialization also failed: {e2}")
+                raise Exception(f"Failed to initialize Chrome driver: {e2}")
         # driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)
