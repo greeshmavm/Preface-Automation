@@ -535,7 +535,7 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         print("  • All schemes are empty")
         print("  • Unable to access Scrip Generation tab")
         print("  • Date range has no matching records")
-        return
+        # return
 
     payload = {
         "session_id": session_data["session_id"],
