@@ -208,7 +208,7 @@ class WebSocketClient:
             else:
                 # Real failure - send failed status
                 await self.send_status_update(session_id, 'failed', error_msg)
-                self.ui_manager.update_status(f"❌ Automation failed: {error_msg}", "error")
+                self.ui_manager.update_status(f"❌ Automation failed: Please try again", "error")
     
     async def send_status_update(self, session_id, status, error_message=None):
         """Send status update to backend via WebSocket"""
