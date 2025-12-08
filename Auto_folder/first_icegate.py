@@ -180,51 +180,69 @@ def wait_for_schemes_page(driver, wait):
 def extract_scrip_data(driver, wait):
     """ Extract scrip data from current scheme with improved element interaction. """
     all_extracted_data = []
-    try:
-        # Wait for tab to be present
-        scrip_gen_tab = wait.until(
-            EC.presence_of_element_located((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
-        )
-        # Scroll the tab into view first
-        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", scrip_gen_tab)
-        
-        # Try multiple click methods
-        click_successful = False
-        
-        # Method 1: JavaScript click (most reliable when element is intercepted)
+    # =====================================================
+    # REFRESH & RETRY added for Scrip_Gen tab clicking
+    # ====================================================
+    MAX_RETRIES=2 
+    loader_shown = False
+    for attempt in range(1,MAX_RETRIES+1):
         try:
-            driver.execute_script("arguments[0].click();", scrip_gen_tab)
-            click_successful = True
-        except Exception as js_error:
-            print(f"⚠️ JS click failed: {js_error}")
-        
-        # Method 2: ActionChains click (if JS failed)
-        if not click_successful:
+            if attempt > 1 and not loader_shown:
+                show_loader_blocking(driver, "⏳ Network seems slow. Retrying Scrip Generation tab… Please wait…")
+            loader_shown = True
+            # Wait for tab to be present
+            scrip_gen_tab = wait.until(
+                EC.presence_of_element_located((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
+            )
+            # Scroll the tab into view first
+            driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", scrip_gen_tab)
+            
+            # Try multiple click methods
+            click_successful = False
+            
+            # Method 1: JavaScript click (most reliable when element is intercepted)
             try:
-                from selenium.webdriver import ActionChains
-                actions = ActionChains(driver)
-                actions.move_to_element(scrip_gen_tab).click().perform()
+                driver.execute_script("arguments[0].click();", scrip_gen_tab)
                 click_successful = True
-            except Exception as action_error:
-                print(f"⚠️ ActionChains click failed: {action_error}")
+            except Exception as js_error:
+                print(f"⚠️ JS click failed: {js_error}")
+                pass
+            
+            # Method 2: ActionChains click (if JS failed)
+            if not click_successful:
+                try:
+                    from selenium.webdriver import ActionChains
+                    actions = ActionChains(driver)
+                    actions.move_to_element(scrip_gen_tab).click().perform()
+                    click_successful = True
+                except Exception as action_error:
+                    print(f"⚠️ ActionChains click failed: {action_error}")
+                    pass
+            
+            # Method 3: Regular click (last resort)
+            if not click_successful:
+                try:
+                    scrip_gen_tab.click()
+                    click_successful = True
+                except Exception as regular_error:
+                    print(f"⚠️ Regular click failed: {regular_error}")
+                    pass
+            if click_successful:
+                print("🎯 Scrip Generation tab clicked successfully")
+                if loader_shown:
+                    hide_loader(driver)
+                break 
+            # click failed  refresh the page and retry
+            print("scrip_gen tab click failed and retrying...")
+            driver.refresh()
+        except Exception as e:
+            print(f"❌ Failed to locate 'Scrip Generation' tab on attempt{attempt}: Error: {e}")
+            if attempt == MAX_RETRIES:
+                show_loader_blocking(driver, "❌ Unable to reach 'Scrip Generation' tab. Please try later.")
+                time.sleep(0.1)  # give user time to see message
+                hide_loader(driver)
+            return [], "SCHEME_TAB_NOT_FOUND"
         
-        # Method 3: Regular click (last resort)
-        if not click_successful:
-            try:
-                scrip_gen_tab.click()
-                click_successful = True
-            except Exception as regular_error:
-                print(f"⚠️ Regular click failed: {regular_error}")
-        
-        if not click_successful:
-            print("❌ All click methods failed for 'Scrip Generation' tab")
-            return [], "SCHEME_CLICK_FAILED"
-        
-        
-    except Exception as e:
-        print(f"❌ Failed to locate 'Scrip Generation' tab. Error: {e}")
-        return [], "SCHEME_TAB_NOT_FOUND"
-    
     print("⏳ Checking if scheme has data...")
     try:
         # Wait a moment for table to appear
@@ -243,7 +261,7 @@ def extract_scrip_data(driver, wait):
         print(f"⚠️ Could not verify data existence: {e}")
 
     try:
-        print("Attempting to set pagination to 10...")
+        print("Attempting to set pagination to 100...")
         # Wait for dropdown to be clickable
         dropdown = WebDriverWait(driver, 15).until(
             EC.element_to_be_clickable((By.CSS_SELECTOR, "mat-select[role='listbox']"))
@@ -405,16 +423,65 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
     except Exception as e:
         print(f"⚠️ Dashboard overlay check failed: {e}, continuing...")
 
-    ledger_card = wait.until(EC.element_to_be_clickable(
-        (By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']")
-    ))
-    ledger_card.click()
-    WebDriverWait(driver, 5).until(
-        EC.element_to_be_clickable((By.XPATH, "//h2[@id='schemeCount']"))
-    )
+    # ======================================================================
+    # Added Retry and refresh for Creditledger card and scheme count clicking
+    # =======================================================================
+    
+    MAX_RETRIES = 2
+    success = False
+    loader_shown= False
+    for attempt in range(1,MAX_RETRIES+1):
+        print(f"--- Attempt {attempt + 1} of {MAX_RETRIES} ---")
 
-    option = wait.until(EC.element_to_be_clickable((By.XPATH, "//h2[@id='schemeCount']")))
-    option.click()
+        try:
+            # Step 1: Wait for and click the Ledger Card
+            print("Waiting for Ledger Card...")
+            ledger_card_xpath = "//h5[normalize-space()='eScrip - Credit Ledger']"
+            ledger_card = wait.until(EC.element_to_be_clickable((By.XPATH, ledger_card_xpath)))
+            ledger_card.click()
+            
+            # Step 2: Wait for the schemeCount element to be present after clicking the card
+            # Using a shorter wait for this element as it should appear quickly after the click.
+            print("Waiting for schemeCount element to load...")
+            scheme_count_xpath = "//h2[@id='schemeCount']"
+            WebDriverWait(driver, 10).until(
+                EC.element_to_be_clickable((By.XPATH, scheme_count_xpath))
+            )
+            
+            # Step 3: Click the schemeCount element (This is the critical step that might fail)
+            print("Attempting to click schemeCount...")
+            option = wait.until(EC.element_to_be_clickable((By.XPATH, scheme_count_xpath)))
+            option.click()
+            
+            # If all steps succeed, set success to True and break the loop
+            print("Successfully completed all steps.")
+            success = True
+            if loader_shown: # hide loader if it was shown during retries
+                hide_loader(driver)
+            break
+
+        except Exception as e:
+            print(f"Error on attempt {attempt + 1}: {type(e).__name__} occurred.")
+            
+            if attempt < MAX_RETRIES:
+                # If this is not the final attempt, reload and retry
+                if not loader_shown and attempt == 1:
+                    show_loader_blocking(driver, "⏳ Refreshing page and retrying…")
+                    loader_shown = True
+                print("Reloading page and retrying...")
+                driver.refresh()
+            else:
+                # This was the final attempt, log the failure
+                show_loader_blocking(driver, "❌ Network seems slow ,please try later.")
+                print(f"Maximum retries ({MAX_RETRIES}) reached. The operation failed.")
+
+                # Optional: Raise the exception or perform final failure handling here
+                # raise e 
+
+    if not success:
+        # Handle the final failure case here if needed, e.g., assert or log a critical error.
+        print("Test failed to complete the required actions after all retries.")
+
     time.sleep(0.5)  
     if len(driver.window_handles) > 1:
         WebDriverWait(driver, 5).until(lambda d: len(d.window_handles) > 1)
@@ -429,7 +496,7 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
     except Exception as e:
         print(f"❌ Initial scheme list load failed. Cannot proceed. Error: {e}")
         return
-
+    # available schemes xpath,including two schemes
     SCHEME_CONTAINER_XPATH = "//div[@class='row scheme-list']"
     SCHEME_DETAILS_TITLE_XPATH = "//div[contains(text(),'Overview')]"
 
@@ -442,21 +509,59 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         # A. Click View Complete Details button
         BUTTON_XPATH = f"//div[@class='row scheme-list']/div[{scheme_index}]//button[normalize-space()='View Complete Details']"
 
-        try:
-            scheme_list_container = wait_for_schemes_page(driver, wait)
-            complete_detail_btn = wait.until(EC.element_to_be_clickable((By.XPATH, BUTTON_XPATH)))
-            complete_detail_btn.click()
+        # ==============================================================================
+        # ADDED REFRESH & RETRY for SChemes List,if first scheme failed- break the flow
+        # ==============================================================================
+        skip_scheme= False
+        Failure =False
+        MAX_RETRIES=2
+        for attempt in range(1,MAX_RETRIES+1):
+            if attempt > 1:
+                show_loader_blocking(driver, 
+                "⏳ Network seems slow. Refreshing the page and retrying…."
+             )
             try:
-                WebDriverWait(driver, 5).until(
-                    EC.presence_of_element_located((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
-                )
-            except TimeoutException:
-                time.sleep(1)
+                scheme_list_container = wait_for_schemes_page(driver, wait)
+                complete_detail_btn = wait.until(EC.element_to_be_clickable((By.XPATH, BUTTON_XPATH)))
+                complete_detail_btn.click()
+                try:
+                    WebDriverWait(driver, 5).until(
+                        EC.presence_of_element_located((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
+                    )
+                    if attempt > 1:
+                        hide_loader(driver)
 
-        except Exception as e:
-            print(f"❌ Failed to click 'View Complete Details' for scheme {scheme_index}.")
-            print(f"   Error: {e}")
+                    break
+                except TimeoutException:
+                    if attempt > 1:
+                        hide_loader(driver)
+                    break
+
+            except Exception as e:
+                print(f"❌ Failed to click 'View Complete Details' for scheme {scheme_index}.")
+                print(f"   Error: {e}")
+
+                if attempt<MAX_RETRIES:
+                    print("Refreshing page& retrying..")
+                    driver.refresh()
+                else:
+                    print("Max retries reached..",scheme_index)
+                    if attempt > 1:
+                        hide_loader(driver)
+                    if scheme_index==1:
+                        Failure=True
+                    else:
+                        skip_scheme =True   
+                    break
+        if Failure:
+                print("Stopping entire process because first scheme failed.")
+        if skip_scheme:
+            print(" Moving to next scheme…")
             continue
+
+            
+
+
 
         # B. Extract data for the current scheme
         extracted_data, scheme_type = extract_scrip_data(driver, wait)
@@ -645,7 +750,7 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         chrome_opts = Options()
         
         # ✅ FIX: Don't use incognito with user-data-dir (causes conflicts)
-        # chrome_opts.add_argument("--incognito")  # REMOVED
+        chrome_opts.add_argument("--incognito")  # REMOVED
         
         import tempfile
         import os
@@ -710,6 +815,8 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         for attempt in range(MAX_NAV_RETRIES):
             try:
                 print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
+                if attempt > 0:
+                    show_loader_blocking(driver, "⏳ Network seems slow. Loading page… Please wait…")
                 driver.get(govt_website_url)
                 
                 # Wait for page to be ready
@@ -720,6 +827,8 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                 print("✅ Page loaded successfully")
                 print(f"📍 Current URL: {driver.current_url}")
                 page_loaded = True
+                if attempt > 0:
+                    hide_loader(driver)
                 break
                 
             except Exception as nav_error:
@@ -770,9 +879,13 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         MAX_LOGIN_RETRIES = 3
         login_successful = False
         icegate_element = None
+        loader_shown = False
         
         for attempt in range(MAX_LOGIN_RETRIES):
             print(f"\n🔑 Login attempt {attempt + 1}/{MAX_LOGIN_RETRIES}")
+            if attempt > 0 and not loader_shown:
+                show_loader_blocking(driver, "⏳ Network seems slow. Retrying login… Please wait…")
+                loader_shown = True
             
             try:
                 # Wait for login form
@@ -780,6 +893,8 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                     EC.visibility_of_element_located((By.CSS_SELECTOR, "#icegateId"))
                 )
                 print("✅ Login form found!")
+                if loader_shown:
+                    hide_loader(driver)
                 break
                 
             except TimeoutException:
@@ -801,6 +916,9 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                     raise Exception("Login form not found after multiple retries")
 
         if not icegate_element:
+            show_loader_blocking(driver, "❌ Unable to reach login page. Please try later.")
+            time.sleep(0.1)
+            hide_loader(driver)
             raise Exception("Failed to locate login form")
         
         # Scroll to login form

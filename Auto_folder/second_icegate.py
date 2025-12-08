@@ -216,15 +216,49 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     api_end = datetime.strptime(sb_data["end_date"], "%Y-%m-%d")
 
     # Navigate to Scrip tab
-    try:
-        scrip_gen_tab = wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
-        )
-        scrip_gen_tab.click()
-        time.sleep(3)
-    except Exception as e:
-        print(f"❌ Failed to click 'Scrip Generation' tab for {scheme_name}. Error: {e}")
+    MAX_RETRIES = 2
+    click_success = False
+    loader_shown = False  # Track if loader is displayed
+
+    for attempt in range(1, MAX_RETRIES + 1):
+        print(f"\n⏳ Trying to click 'Scrip Generation' tab... Attempt {attempt}/{MAX_RETRIES}")
+
+        try:
+            scrip_gen_tab = wait.until(
+                EC.element_to_be_clickable((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
+            )
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'});", scrip_gen_tab)
+            time.sleep(0.5)
+            scrip_gen_tab.click()
+            time.sleep(1)
+
+            click_success = True
+            print("🎯 SUCCESS: 'Scrip Generation' tab clicked.")
+
+            if loader_shown:
+                hide_loader()  # hide loader if it was shown during retries
+            break
+
+        except Exception as e:
+            print(f"❌ Attempt {attempt} failed: {e}")
+
+            # Show loader only after first failure
+            if not loader_shown and attempt == 1:
+                show_loader_blocking("🔁 First attempt failed, retrying...")
+                loader_shown = True
+
+            if attempt < MAX_RETRIES:
+                print("🔁 Refreshing page and retrying...\n")
+                driver.refresh()
+                time.sleep(2)
+
+    # After all retries
+    if not click_success:
+        if loader_shown:
+            hide_loader()  # hide first loader
+        show_loader_blocking("❌ Unable to click 'Scrip Generation' tab after all retries. Try later.")
         return 0
+   
 
     try:
         dropdown = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "mat-select[role='listbox']")))
@@ -764,16 +798,53 @@ def handle_scrip_generation(driver, wait, session_data,api_client, status_callba
         print("✅ Overlay is gone.")
     except TimeoutException:
         print("⚠️ Timeout: Overlay did not disappear, attempting click anyway.")
+    # =========================================================
+    # Added Retry and Refresh for Credit ledger & scheme count
+    #==========================================================
+    MAX_RETRIES = 2
+    success = False
+    loader_shown = False
+    for attempt in range(1, MAX_RETRIES + 1):
+        print(f"--- Attempt {attempt} of {MAX_RETRIES} ---")
 
-    ledger_card = wait.until(
-        EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
-    )
-    ledger_card.click()
-    time.sleep(1)
+        try:
+            ledger_card = wait.until(
+                EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
+            )
+            ledger_card.click()
+            time.sleep(1)
+            
+            option = wait.until(EC.element_to_be_clickable((By.XPATH, "//h2[@id='schemeCount']")))
+            option.click()
+            time.sleep(1)
+
+            success=True
+            if loader_shown:
+                hide_loader(driver)
+            break
+        except Exception as e:
+            print(f"❌ Attempt {attempt} failed: {type(e).__name__} - {e}")
+            if attempt < MAX_RETRIES:
+            # Show loader only after first attempt fails
+                if not loader_shown and attempt == 1:
+                    show_loader_blocking(driver, "⏳Refreshing page and retrying…")
+                    loader_shown = True
+                else:
+                    # Update loader message for subsequent retries
+                    show_loader_blocking(driver, f"⏳ Retry attempt {attempt + 1} of {MAX_RETRIES}…")
+
+                print("🔄 Refreshing page and retrying...")
+                driver.refresh()
+            else:
+            # Final attempt failed
+                if loader_shown:
+                    hide_loader(driver)  # hide first loader if it was shown
+                show_loader_blocking(driver, "❌ Network seems slow, please try later.")
+                print(f"❌ Maximum retries ({MAX_RETRIES}) reached. Operation failed.")
+
+    if not success:
+        print("❌ Failed to complete Ledger Card and schemeCount click after all retries.")
     
-    option = wait.until(EC.element_to_be_clickable((By.XPATH, "//h2[@id='schemeCount']")))
-    option.click()
-    time.sleep(1)
 
     if len(driver.window_handles) > 1:
         driver.switch_to.window(driver.window_handles[-1])
@@ -807,15 +878,50 @@ def handle_scrip_generation(driver, wait, session_data,api_client, status_callba
             scheme_name = scheme_title_element.text.strip()
         except Exception:
             scheme_name = f"Scheme {i + 1} (Name Unknown)"
+    # ==============================================================================
+    # Addded retry and Refresh, showloader messages to  view Complete Details button
+    # ==============================================================================
 
         BUTTON_XPATH = f"{SCHEME_CARD_XPATH}[{scheme_index}]//button[normalize-space()='View Complete Details']"
+        MAX_BUTTON_RETRIES = 2
+        btn_success = False
+        loader_shown = False
+        for attempt in range(1, MAX_BUTTON_RETRIES + 1):
+            print(f"🟦 Attempt {attempt}/{MAX_BUTTON_RETRIES} → Clicking 'View Complete Details' for {scheme_name}")
+
         try:
             complete_detail_btn = driver.find_element(By.XPATH, BUTTON_XPATH)
             wait.until(EC.element_to_be_clickable((By.XPATH, BUTTON_XPATH)))
             complete_detail_btn.click()
             time.sleep(1)
             driver.switch_to.window(driver.window_handles[-1])
+            if loader_shown:
+                hide_loader(driver)
+            btn_success = True
+            break 
+        except Exception as e:
+            print(f"❌ Attempt {attempt} failed for button click. Error: {e}")
+            if attempt < MAX_BUTTON_RETRIES:
+            # FIRST FAILURE → show loader
+                if not loader_shown:
+                    show_loader_blocking(driver, "⏳ Button click failed, retrying…")
+                    loader_shown = True
+                else:
+                # Update loader message for further retries
+                    show_loader_blocking(driver, f"⏳ Retry attempt {attempt + 1}/{MAX_BUTTON_RETRIES}…")
+                print("🔄 Refreshing page and retrying...")
+                driver.refresh()
+                wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_CONTAINER_XPATH)))
+            else:
+                # FINAL FAILURE
+                if loader_shown:
+                    hide_loader(driver)
 
+                show_loader_blocking(driver, f"❌ The system is experiencing heavy load, and the page couldn’t open. Please try later.")
+
+                print("❌ All retries failed for View Complete Details button.")
+                break
+            #========================================================
             matched_count = process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_callback)
 
             if matched_count > 0:
@@ -872,8 +978,12 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             raise Exception("Failed to fetch credentials")
         username = creds["credentials"]["username"]
         password = creds["credentials"]["password"]
+        # ============================================================
+        # 3. SETUP CHROME OPTIONS (FIXED)
+        # ============================================================
         chrome_opts = Options()
-        
+        chrome_opts.add_argument("--incognito")  
+
         import tempfile
         import os
         user_data_dir = os.path.join(
@@ -922,8 +1032,12 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         # driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)
+        # =================================
+        # Added Retry, Show_loader
+        # ================================
         MAX_NAV_RETRIES = 3
         page_loaded = False
+        loader_shown =False
         for attempt in range(MAX_NAV_RETRIES):
             try:
                 print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
@@ -931,14 +1045,24 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
                 time.sleep(2)
                 print("✅ Page loaded successfully")
                 page_loaded = True
+                if loader_shown:
+                    hide_loader(driver)
                 break  # Exit loop if successful
             except Exception as nav_error:
                 print(f"⚠️ Navigation error on attempt {attempt + 1}: {nav_error}")
                 if attempt < MAX_NAV_RETRIES - 1:
+                    if not loader_shown and attempt==0:
+                        show_loader_blocking(driver,"Network seems slow, Retrying...")
+                        loader_shown= True
+                    else:
+                        show_loader_blocking(driver, f"⏳ Retry attempt {attempt + 1} of {MAX_NAV_RETRIES}...")
                     print(f"🔄 Retrying in 3 seconds...")
                     time.sleep(3)
                 else:
-                    print("❌ Failed to load page after all retries")
+                    if loader_shown:
+                        hide_loader(driver)
+                        show_loader_blocking(driver,"Network seems slow, Please try later")
+                        print("❌ Failed to load page after all retries")
 
         if not page_loaded:
             raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
@@ -967,9 +1091,13 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             print("ℹ️ No popup to remove")
         except Exception as e:
             print(f"⚠️ Popup removal failed: {e}, continuing...")
+        # ===========================================================
+        # Added Retry, Refresh and Show_loader messagee to Login form
+        # ===========================================================
         MAX_LOGIN_RETRIES=3
         login_successful =False
         icegate_element = None
+        loader_shown= False
         for attempt in range(MAX_LOGIN_RETRIES):
             print(f"🔄 Login attempt {attempt + 1}/{MAX_LOGIN_RETRIES}")
             try:
@@ -977,32 +1105,47 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
                     EC.visibility_of_element_located((By.CSS_SELECTOR, "#icegateId"))
                 )
                 print("✅ Login form found!")
+                login_successful= True
+                if loader_shown:
+                # Hide loader if it was shown
+                    hide_loader(driver)   
                 break  # ✅ Exit loop on success
                 
             except TimeoutException:
                 print(f"❌ Login form not found (attempt {attempt + 1}/{MAX_LOGIN_RETRIES})")
                 
                 if attempt < MAX_LOGIN_RETRIES - 1:
-                    print("🔄 Refreshing page and retrying in 5 seconds...")
-                    time.sleep(2)
-                    driver.refresh()
-                    time.sleep(2)  # Wait for page to reload
+                    if not loader_shown and attempt == 0:
+                        show_loader_blocking(driver, "⏳ Login form not found, retrying...")
+                        loader_shown = True
+                else:
+                # Update loader message for subsequent retries
+                    show_loader_blocking(driver, f"⏳ Retry attempt {attempt + 1} of {MAX_LOGIN_RETRIES}...")
+            print("🔄 Refreshing page and retrying in 5 seconds...")
+            time.sleep(2)
+            driver.refresh()
+            time.sleep(2)  # Wait for page to reload
                     
                     # ✅ Re-check for overlays/popups after refresh
-                    try:
-                        popup = WebDriverWait(driver, 3).until(
-                            EC.presence_of_element_located((By.ID, "ym-auto-pop-up-content"))
-                        )
-                        driver.execute_script("arguments[0].remove();", popup)
-                        print("✅ Removed popup after refresh")
-                    except:
-                        pass
-                else:
+            try:
+                popup = WebDriverWait(driver, 3).until(
+                    EC.presence_of_element_located((By.ID, "ym-auto-pop-up-content"))
+                )
+                driver.execute_script("arguments[0].remove();", popup)
+                print("✅ Removed popup after refresh")
+            except:
+                pass
+            else:
+                    show_loader_blocking(driver, "❌ Login failed after multiple attempts. Please try later.")
+                    print("❌ Login form not found after all retries.")
+                    time.sleep(0.5)  # keep loader visible for a few seconds
+                    hide_loader(driver)
                     raise Exception("Login form not found after multiple retries and refreshes")
 
         # ✅ Check if we actually found the login form
         if not icegate_element:
             raise Exception("Failed to locate login form element")
+
 
         try:
             login_box = driver.find_element(By.CSS_SELECTOR, "#login-box")
