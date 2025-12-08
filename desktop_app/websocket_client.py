@@ -150,6 +150,7 @@ class WebSocketClient:
             from Auto_folder.second_icegate import run_second_icegate_automation
             from Auto_folder.Third_ebrc import run_third_ebrc_automation
             from Auto_folder.api_client import get_api_client
+            from Auto_folder.exceptions import AutomationException
             api_client = get_api_client(self.auth_manager)
             
             # Create UI update callback (synchronous, thread-safe)
@@ -193,7 +194,6 @@ class WebSocketClient:
             
         except Exception as e:
             error_msg = str(e)
-            # ✅ Check if it's a user cancellation (more robust check)
             is_user_cancellation = (
                 "UserCancelledAutomationException" in str(type(e).__name__) or
                 "Scrip Generation Cancelled" in error_msg or
@@ -204,13 +204,61 @@ class WebSocketClient:
                 # User cancellation - status already sent, just update UI
                 self.ui_manager.update_status(f"⚠️ Automation cancelled by user", "warning")
                 print("ℹ️ Automation cancelled by user - 'scrip_canceled' status already sent")
-                print("✅ Exception handling completed for user cancellation")
-            else:
-                # Real failure - send failed status
+                return 
+            
+            # 🆕 NEW: 2️⃣ PRIORITY 2: Check if it's our custom AutomationException (structured error)
+            if isinstance(e, AutomationException):
+                print(f"\n{'='*60}")
+                print(f"❌ Structured Automation Error Caught") 
+                print(f"{'='*60}")  # 🆕 NEW: Visual separator
+                
+                formatted_message = e.get_formatted_message() 
+                log_data = e.get_log_data()
+                
+                print(f"📍 Section: {log_data['section']}")
+                print(f"💬 User Message: {log_data['message']}")
+                print(f"🔧 Error Type: {log_data['error_type']}")
+                if log_data.get('technical_details'):
+                    print(f"🔍 Technical Details: {log_data['technical_details'][:200]}...")  
+                print(f"{'='*60}\n")
+                
+                # 🆕 NEW: Send detailed error to backend with structured data
+                await self.send_status_update(
+                    session_id, 
+                    'failed', 
+                    error_message=formatted_message,
+                    error_data=log_data  
+                )
+                
+                # 🔄 CHANGED: Show user-friendly formatted error in desktop UI (instead of generic message)
+                self.ui_manager.update_status(formatted_message, "error")
+                
+                print("✅ Structured error handled and reported")  # 🆕 NEW: Confirmation log
+            
+            else:  
+                # 🆕 NEW: 3️⃣ PRIORITY 3: Unstructured/unexpected errors (fallback)
+                print(f"\n{'='*60}") 
+                print(f"⚠️ Unstructured Error Caught (Not AutomationException)")
+                print(f"{'='*60}")
+                print(f"Error Type: {type(e).__name__}")
+                print(f"Error Message: {error_msg}")
+                print(f"{'='*60}\n")
+                
                 await self.send_status_update(session_id, 'failed', error_msg)
-                self.ui_manager.update_status(f"❌ Automation failed: Please try again", "error")
+                
+                # 🔄 CHANGED: Updated error message format for consistency
+                self.ui_manager.update_status(
+                    f"❌ Automation failed: Page may not be fully loaded. Please try again",
+                    "error"
+                )
+                
+                # 🆕 NEW: Log full traceback for debugging unexpected errors
+                import traceback  # 🆕 NEW: Import for traceback
+                print("📋 Full Traceback:")  # 🆕 NEW: Header for traceback
+                traceback.print_exc()  # 🆕 NEW: Print full stack trace
+                print("✅ Unstructured error handled\n")  # 🆕 NEW: Confirmation log
     
-    async def send_status_update(self, session_id, status, error_message=None):
+    async def send_status_update(self, session_id, status, error_message=None,error_data=None):
         """Send status update to backend via WebSocket"""
         try:
             if self.is_connected:
@@ -223,6 +271,11 @@ class WebSocketClient:
                 
                 if error_message:
                     message['error_message'] = error_message
+                
+                # 🆕 NEW: Add structured error data for backend logging
+                # if error_data:
+                #     print(f"   📊 Structured error data included: {error_data.get('error_type', 'Unknown')}")
+                #     message['error_data'] = error_data
                 
                 await self.ws.send(json.dumps(message))
                 print(f"📤 Status update sent: {status}")
