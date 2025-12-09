@@ -126,6 +126,15 @@ def hide_loader(driver):
         driver.execute_script(script)
     except Exception:
         pass
+from Auto_folder.exceptions import (
+    NetworkException,
+    ElementNotFoundException,
+    PageLoadException,
+    LoginException,
+    DataExtractionException,
+    APIException,
+    UnexpectedStateException
+)
 API_SB_LIST = "api/v1/reconciliation/shipping/bill/list"
 API_UPDATE_SCRIP = "api/v1/reconciliation/scrip-number/update"
 
@@ -153,7 +162,13 @@ def fetch_credentials(session_data,api_client):
             return None
     except requests.exceptions.RequestException as e:
         print(f"❌ Failed to connect to API: {e}")
+        raise APIException(
+            section="Credentials-Fetch from API",
+            user_message="Unable to reach the server right now. Please try again in a moment.",
+            technical_details=f"ConnectionError: {str(e)}"
+        )
         return None
+        
 
 
 def login_to_icegate(driver, wait, username, password):
@@ -183,6 +198,11 @@ def login_to_icegate(driver, wait, username, password):
             print("✅ No popup present")
     except Exception as e:
         print(f"⚠️ Popup handling failed: {e}, continuing...")
+        raise APIException(
+                section="Pop-up in login page",
+                user_message="The page is not fully ready yet.Please wait a moment and try again.",
+                technical_details=f"Popup handling error: {e}"
+            )
 
     try:
         icegate_input = WebDriverWait(driver, 20).until(
@@ -201,7 +221,12 @@ def login_to_icegate(driver, wait, username, password):
         print("✅ Login successful (assumed after wait).")
     except Exception as e:
         print(f"❌ [LOGIN ERROR] Could not login: {e}")
-        raise
+        raise 
+    # ElementNotFoundException(
+    #             section="Login_box",
+    #             user_message="The page is not fully ready yet.Please wait a moment and try again.",
+    #             technical_details=f"Login failed: {e}"
+    #         )
 
 
 def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_callback=None):
@@ -224,12 +249,14 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
         print(f"\n⏳ Trying to click 'Scrip Generation' tab... Attempt {attempt}/{MAX_RETRIES}")
 
         try:
+            print("wait for scrip gen tab")
             scrip_gen_tab = wait.until(
                 EC.element_to_be_clickable((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
             )
             driver.execute_script("arguments[0].scrollIntoView({block:'center'});", scrip_gen_tab)
             time.sleep(0.5)
             scrip_gen_tab.click()
+            print("scrip gen tab clicked")
             time.sleep(1)
 
             click_success = True
@@ -244,7 +271,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
 
             # Show loader only after first failure
             if not loader_shown and attempt == 1:
-                show_loader_blocking("🔁 First attempt failed, retrying...")
+                show_loader_blocking("🔁  Network seems slow. Retrying the page, Please wait…...")
                 loader_shown = True
 
             if attempt < MAX_RETRIES:
@@ -253,11 +280,21 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
                 time.sleep(2)
 
     # After all retries
+    # if not click_success:
+    #     if loader_shown:
+    #         hide_loader()  # hide first loader
+    #     show_loader_blocking("❌ The page failed to load fully. Please try again later..")
+    #     return 0
     if not click_success:
         if loader_shown:
             hide_loader()  # hide first loader
-        show_loader_blocking("❌ Unable to click 'Scrip Generation' tab after all retries. Try later.")
+        show_loader_blocking("❌ The page failed to load fully. Please try again later..")
         return 0
+        # raise ElementNotFoundException(
+        #     section="Scrip Generation Tab",
+        #     user_message="The Scrip Generation tab could not be clicked. Please try again later.",
+        #     technical_details=f"Failed to click 'Scrip Generation' tab after {MAX_RETRIES} attempts."
+        # )
    
 
     try:
@@ -292,12 +329,23 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
 
         except TimeoutException:
             print(f"  Timeout waiting for table data on page {page_counter}. Ending scan.")
+            # raise PageLoadException(
+            #     section="Scrip_Gen Table",
+            #     user_message="Table did not load fully. Please try again.",
+            #     technical_details=f"Timeout waiting for table on page {page_counter}."
+            # )
             break
         except StaleElementReferenceException:
             print(f"  Stale elements detected on page {page_counter}. Retrying scan...")
             time.sleep(1)
             continue
-
+        # except Exception as e:
+        #     raise PageLoadException(
+        #     section="SCrip_Gen_Table",
+        #     user_message="The page couldn’t load fully. Please try again.",
+        #     technical_details=f"The page is not fully loaded {e}"
+        # )
+# 
         for index, row in enumerate(rows, start=1):
             try:
                 cells = row.find_elements(By.TAG_NAME, "td")
@@ -401,12 +449,17 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
                             pass
                             
                     except Exception as checkbox_error:
-                        print(f"      ❌ Error handling checkbox: {checkbox_error}")
+                        print(f"      ❌ Error handling checkbox: {checkbox_error}")                     
                         continue
 
             except Exception as e:
                 print(f"  ⚠️ Error in row {index} on page {page_counter}: {e}")
                 time.sleep(1)
+                # raise ElementNotFoundException(
+                #         section="Checkbox Handling",
+                #         user_message=f"Page is not fully loaded due to slow network, please try later.",
+                #         technical_details=str(e)
+                #     )
 
         # Check for Next Button
         try:
@@ -496,6 +549,12 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
         time.sleep(3)
         hide_loader(driver)
         raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
+        # raise UserCancelledAutomationException(
+        #     section="Scrip Confirmation modal",
+        #     user_message="The page is not load fully. Please try again.",
+        #     technical_details="Scrip generation cancelled by user"
+        # )
+
 
     print("✅ User confirmed data, proceeding with scrip generation...")
     show_loader_safe(driver, "Generating scrip number... please wait.")
@@ -506,276 +565,276 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     # ========================================================================
     # PRODUCTION CODE: Generate Scrip by Clicking Button and Extract from Modal
     # ========================================================================
-    if total_matched_rows > 0:
-        try:
-            # Step 1: Click "Create Scrip" button
-            print("\n🔘 [STEP 1/5] Waiting for 'Create Scrip' button to be clickable...")
-            try:
-                create_scrip = wait.until(
-                    EC.element_to_be_clickable((By.XPATH, "//button[normalize-space()='Create Scrip']"))
-                )
-                print("✅ 'Create Scrip' button found!")
+    # if total_matched_rows > 0:
+    #     try:
+    #         # Step 1: Click "Create Scrip" button
+    #         print("\n🔘 [STEP 1/5] Waiting for 'Create Scrip' button to be clickable...")
+    #         try:
+    #             create_scrip = wait.until(
+    #                 EC.element_to_be_clickable((By.XPATH, "//button[normalize-space()='Create Scrip']"))
+    #             )
+    #             print("✅ 'Create Scrip' button found!")
                 
-                # Scroll button into view
-                driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", create_scrip)
-                time.sleep(1)
+    #             # Scroll button into view
+    #             driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", create_scrip)
+    #             time.sleep(1)
                 
-                # Click button
-                create_scrip.click()
-                print("✅ 'Create Scrip' button clicked successfully!")
+    #             # Click button
+    #             create_scrip.click()
+    #             print("✅ 'Create Scrip' button clicked successfully!")
                 
-            except TimeoutException:
-                print("❌ [ERROR] 'Create Scrip' button not found within timeout period")
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
-            except Exception as btn_error:
-                print(f"❌ [ERROR] Failed to click 'Create Scrip' button: {btn_error}")
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #         except TimeoutException:
+    #             print("❌ [ERROR] 'Create Scrip' button not found within timeout period")
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
+    #         except Exception as btn_error:
+    #             print(f"❌ [ERROR] Failed to click 'Create Scrip' button: {btn_error}")
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
 
-            # Step 2: Wait for modal to appear (FIXED - handles Angular animation)
-            print("\n🪟 [STEP 2/5] Waiting for scrip modal to appear...")
+    #         # Step 2: Wait for modal to appear (FIXED - handles Angular animation)
+    #         print("\n🪟 [STEP 2/5] Waiting for scrip modal to appear...")
             
-            # Brief pause for click to register
-            time.sleep(1)
+    #         # Brief pause for click to register
+    #         time.sleep(1)
             
-            try:
-                # Wait for mat-dialog-container to be present in DOM
-                print("   Looking for modal in DOM...")
-                modal = WebDriverWait(driver, 10).until(
-                    EC.presence_of_element_located(
-                        (By.XPATH, "//mat-dialog-container[@role='dialog']")
-                    )
-                )
-                print("   ✅ Modal found in DOM")
+    #         try:
+    #             # Wait for mat-dialog-container to be present in DOM
+    #             print("   Looking for modal in DOM...")
+    #             modal = WebDriverWait(driver, 10).until(
+    #                 EC.presence_of_element_located(
+    #                     (By.XPATH, "//mat-dialog-container[@role='dialog']")
+    #                 )
+    #             )
+    #             print("   ✅ Modal found in DOM")
                 
-                # Wait for Angular Material animation to complete
-                print("   ⏳ Waiting for modal animation to complete...")
-                time.sleep(1.5)  # Standard Angular Material animation duration
+    #             # Wait for Angular Material animation to complete
+    #             print("   ⏳ Waiting for modal animation to complete...")
+    #             time.sleep(1.5)  # Standard Angular Material animation duration
                 
-                # Verify modal is now visible
-                if modal.is_displayed():
-                    print("✅ Scrip modal is visible and ready!")
-                else:
-                    print("   ⚠️ Modal in DOM but not visible, waiting longer...")
-                    WebDriverWait(driver, 5).until(
-                        lambda d: modal.is_displayed()
-                    )
-                    print("✅ Modal is now visible!")
+    #             # Verify modal is now visible
+    #             if modal.is_displayed():
+    #                 print("✅ Scrip modal is visible and ready!")
+    #             else:
+    #                 print("   ⚠️ Modal in DOM but not visible, waiting longer...")
+    #                 WebDriverWait(driver, 5).until(
+    #                     lambda d: modal.is_displayed()
+    #                 )
+    #                 print("✅ Modal is now visible!")
                 
-            except TimeoutException:
-                print("❌ [ERROR] Scrip modal did not appear in DOM within 10 seconds")
-                print("   → Checking for error messages...")
+    #         except TimeoutException:
+    #             print("❌ [ERROR] Scrip modal did not appear in DOM within 10 seconds")
+    #             print("   → Checking for error messages...")
                 
-                # Check for error messages on page
-                try:
-                    error_msg = driver.find_element(
-                        By.XPATH, 
-                        "//div[contains(@class, 'alert-danger') or contains(@class, 'error')]"
-                    )
-                    if error_msg.is_displayed():
-                        print(f"   ⚠️ Error message found: {error_msg.text}")
-                except NoSuchElementException:
-                    print("   → No error message found")
+    #             # Check for error messages on page
+    #             try:
+    #                 error_msg = driver.find_element(
+    #                     By.XPATH, 
+    #                     "//div[contains(@class, 'alert-danger') or contains(@class, 'error')]"
+    #                 )
+    #                 if error_msg.is_displayed():
+    #                     print(f"   ⚠️ Error message found: {error_msg.text}")
+    #             except NoSuchElementException:
+    #                 print("   → No error message found")
                 
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
                 
-            except Exception as modal_error:
-                print(f"❌ [ERROR] Failed to detect modal: {modal_error}")
-                import traceback
-                traceback.print_exc()
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #         except Exception as modal_error:
+    #             print(f"❌ [ERROR] Failed to detect modal: {modal_error}")
+    #             import traceback
+    #             traceback.print_exc()
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
 
-            # Step 3: Extract Scrip Number from modal (FIXED - improved XPath)
-            print("\n🔎 [STEP 3/5] Extracting Scrip Number from modal...")
-            try:
-                # Method 1: Extract only direct text (exclude copy icon)
-                print("   Trying primary XPath (direct text extraction)...")
-                try:
-                    scrip_container = WebDriverWait(driver, 5).until(
-                        EC.presence_of_element_located(
-                            (By.XPATH, "//div[contains(@class, 'scrip-number')]//div[contains(@class, 'pl-2')]")
-                        )
-                    )
-                    # Get only direct text content, ignoring child elements
-                    scrip_no = driver.execute_script(
-                        "return arguments[0].childNodes[0].textContent.trim();", 
-                        scrip_container
-                    )
-                    print(f"   ✅ Found via direct text extraction")
+    #         # Step 3: Extract Scrip Number from modal (FIXED - improved XPath)
+    #         print("\n🔎 [STEP 3/5] Extracting Scrip Number from modal...")
+    #         try:
+    #             # Method 1: Extract only direct text (exclude copy icon)
+    #             print("   Trying primary XPath (direct text extraction)...")
+    #             try:
+    #                 scrip_container = WebDriverWait(driver, 5).until(
+    #                     EC.presence_of_element_located(
+    #                         (By.XPATH, "//div[contains(@class, 'scrip-number')]//div[contains(@class, 'pl-2')]")
+    #                     )
+    #                 )
+    #                 # Get only direct text content, ignoring child elements
+    #                 scrip_no = driver.execute_script(
+    #                     "return arguments[0].childNodes[0].textContent.trim();", 
+    #                     scrip_container
+    #                 )
+    #                 print(f"   ✅ Found via direct text extraction")
                     
-                except (TimeoutException, Exception):
-                    # Method 2: Fallback to text-based approach
-                    print("   ⚠️ Primary method failed, trying fallback...")
-                    scrip_no_elem = WebDriverWait(driver, 5).until(
-                        EC.presence_of_element_located(
-                            (By.XPATH, "//div[contains(text(), 'Scrip Number')]/following-sibling::div")
-                        )
-                    )
-                    # Use JS to get direct text only
-                    scrip_no = driver.execute_script(
-                        "return arguments[0].childNodes[0].textContent.trim();", 
-                        scrip_no_elem
-                    )
-                    print(f"   ✅ Found via fallback method")
+    #             except (TimeoutException, Exception):
+    #                 # Method 2: Fallback to text-based approach
+    #                 print("   ⚠️ Primary method failed, trying fallback...")
+    #                 scrip_no_elem = WebDriverWait(driver, 5).until(
+    #                     EC.presence_of_element_located(
+    #                         (By.XPATH, "//div[contains(text(), 'Scrip Number')]/following-sibling::div")
+    #                     )
+    #                 )
+    #                 # Use JS to get direct text only
+    #                 scrip_no = driver.execute_script(
+    #                     "return arguments[0].childNodes[0].textContent.trim();", 
+    #                     scrip_no_elem
+    #                 )
+    #                 print(f"   ✅ Found via fallback method")
                 
-                # Validate scrip number
-                if not scrip_no:
-                    raise ValueError("Scrip number element found but text is empty")
+    #             # Validate scrip number
+    #             if not scrip_no:
+    #                 raise ValueError("Scrip number element found but text is empty")
                 
-                # Verify format (should be numeric)
-                if not scrip_no.replace('-', '').replace('/', '').isdigit():
-                    print(f"   ⚠️ Warning: Scrip number has unexpected format: {scrip_no}")
+    #             # Verify format (should be numeric)
+    #             if not scrip_no.replace('-', '').replace('/', '').isdigit():
+    #                 print(f"   ⚠️ Warning: Scrip number has unexpected format: {scrip_no}")
                 
-                print(f"✅ Scrip Number extracted successfully: {scrip_no}")
+    #             print(f"✅ Scrip Number extracted successfully: {scrip_no}")
                 
-            except TimeoutException:
-                print("❌ [ERROR] Scrip Number element not found in modal")
-                print("   → Modal opened but scrip number element is missing")
+    #         except TimeoutException:
+    #             print("❌ [ERROR] Scrip Number element not found in modal")
+    #             print("   → Modal opened but scrip number element is missing")
                 
-                # Debug: Print modal content
-                try:
-                    modal_text = modal.text
-                    print(f"   → Modal content: {modal_text[:200]}...")
-                except:
-                    pass
+    #             # Debug: Print modal content
+    #             try:
+    #                 modal_text = modal.text
+    #                 print(f"   → Modal content: {modal_text[:200]}...")
+    #             except:
+    #                 pass
                 
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
                 
-            except ValueError as val_error:
-                print(f"❌ [ERROR] {val_error}")
-                print("   → Scrip number element exists but contains no text")
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #         except ValueError as val_error:
+    #             print(f"❌ [ERROR] {val_error}")
+    #             print("   → Scrip number element exists but contains no text")
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
                 
-            except Exception as scrip_error:
-                print(f"❌ [ERROR] Failed to extract scrip number: {scrip_error}")
-                import traceback
-                traceback.print_exc()
-                print("   → Skipping API update for this scheme")
-                return total_matched_rows
+    #         except Exception as scrip_error:
+    #             print(f"❌ [ERROR] Failed to extract scrip number: {scrip_error}")
+    #             import traceback
+    #             traceback.print_exc()
+    #             print("   → Skipping API update for this scheme")
+    #             return total_matched_rows
 
-            # Step 4: Close the modal
-            print("\n🚪 [STEP 4/5] Attempting to close modal...")
-            try:
-                close_btn = modal.find_element(By.XPATH, ".//span[@class='material-icons pointer']")
-                driver.execute_script("arguments[0].click();", close_btn)
-                print("✅ Modal closed successfully")
-                time.sleep(1)
+    #         # Step 4: Close the modal
+    #         print("\n🚪 [STEP 4/5] Attempting to close modal...")
+    #         try:
+    #             close_btn = modal.find_element(By.XPATH, ".//span[@class='material-icons pointer']")
+    #             driver.execute_script("arguments[0].click();", close_btn)
+    #             print("✅ Modal closed successfully")
+    #             time.sleep(1)
                 
-            except NoSuchElementException:
-                print("⚠️ [WARNING] Close button not found in modal")
-                print("   → Trying alternative close methods...")
+    #         except NoSuchElementException:
+    #             print("⚠️ [WARNING] Close button not found in modal")
+    #             print("   → Trying alternative close methods...")
                 
-                # Try alternative close methods
-                try:
-                    # Method 1: ESC key
-                    from selenium.webdriver.common.keys import Keys
-                    modal.send_keys(Keys.ESCAPE)
-                    print("   ✅ Modal closed using ESC key")
-                    time.sleep(1)
-                except:
-                    try:
-                        # Method 2: Click backdrop
-                        backdrop = driver.find_element(By.CSS_SELECTOR, ".cdk-overlay-backdrop")
-                        backdrop.click()
-                        print("   ✅ Modal closed by clicking backdrop")
-                        time.sleep(1)
-                    except:
-                        print("   ⚠️ Could not close modal, but continuing anyway...")
+    #             # Try alternative close methods
+    #             try:
+    #                 # Method 1: ESC key
+    #                 from selenium.webdriver.common.keys import Keys
+    #                 modal.send_keys(Keys.ESCAPE)
+    #                 print("   ✅ Modal closed using ESC key")
+    #                 time.sleep(1)
+    #             except:
+    #                 try:
+    #                     # Method 2: Click backdrop
+    #                     backdrop = driver.find_element(By.CSS_SELECTOR, ".cdk-overlay-backdrop")
+    #                     backdrop.click()
+    #                     print("   ✅ Modal closed by clicking backdrop")
+    #                     time.sleep(1)
+    #                 except:
+    #                     print("   ⚠️ Could not close modal, but continuing anyway...")
                         
-            except Exception as close_error:
-                print(f"⚠️ [WARNING] Could not close modal: {close_error}")
-                print("   → Continuing with API update anyway...")
+    #         except Exception as close_error:
+    #             print(f"⚠️ [WARNING] Could not close modal: {close_error}")
+    #             print("   → Continuing with API update anyway...")
 
-            # Step 5: Send Scrip Number to API
-            print(f"\n📤 [STEP 5/5] Sending Scrip Number to API...")
-            payload = {
-                "port_code_id": port_code_id,
-                "scrip_code": scrip_no
-            }
+    #         # Step 5: Send Scrip Number to API
+    #         print(f"\n📤 [STEP 5/5] Sending Scrip Number to API...")
+    #         payload = {
+    #             "port_code_id": port_code_id,
+    #             "scrip_code": scrip_no
+    #         }
             
-            print(f"   Payload: {json.dumps(payload, indent=2)}")
-            print(f"   Endpoint: {API_UPDATE_SCRIP}")
+    #         print(f"   Payload: {json.dumps(payload, indent=2)}")
+    #         print(f"   Endpoint: {API_UPDATE_SCRIP}")
             
-            try:
-                resp = api_client.post(
-                   API_UPDATE_SCRIP,
-                   json=payload,
-                   timeout=10
-                )
-                resp.raise_for_status()
+    #         try:
+    #             resp = api_client.post(
+    #                API_UPDATE_SCRIP,
+    #                json=payload,
+    #                timeout=10
+    #             )
+    #             resp.raise_for_status()
                 
-                print(f"✅ API Update Successful!")
-                print(f"   Status Code: {resp.status_code}")
+    #             print(f"✅ API Update Successful!")
+    #             print(f"   Status Code: {resp.status_code}")
                 
-                try:
-                    response_json = resp.json()
-                    print(f"   Response: {json.dumps(response_json, indent=2)}")
-                except json.JSONDecodeError:
-                    print(f"   Response (text): {resp.text}")
+    #             try:
+    #                 response_json = resp.json()
+    #                 print(f"   Response: {json.dumps(response_json, indent=2)}")
+    #             except json.JSONDecodeError:
+    #                 print(f"   Response (text): {resp.text}")
                     
-            except requests.exceptions.Timeout:
-                print(f"❌ [ERROR] API request timed out after 10 seconds")
-                print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+    #         except requests.exceptions.Timeout:
+    #             print(f"❌ [ERROR] API request timed out after 10 seconds")
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
                 
-            except requests.exceptions.HTTPError as http_error:
-                print(f"❌ [ERROR] API request failed with HTTP error: {http_error}")
-                print(f"   Status Code: {resp.status_code}")
-                try:
-                    error_response = resp.json()
-                    print(f"   Error Response: {json.dumps(error_response, indent=2)}")
-                except:
-                    print(f"   Error Response (text): {resp.text}")
-                print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+    #         except requests.exceptions.HTTPError as http_error:
+    #             print(f"❌ [ERROR] API request failed with HTTP error: {http_error}")
+    #             print(f"   Status Code: {resp.status_code}")
+    #             try:
+    #                 error_response = resp.json()
+    #                 print(f"   Error Response: {json.dumps(error_response, indent=2)}")
+    #             except:
+    #                 print(f"   Error Response (text): {resp.text}")
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
                 
-            except requests.exceptions.RequestException as req_error:
-                print(f"❌ [ERROR] API request failed: {req_error}")
-                print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+    #         except requests.exceptions.RequestException as req_error:
+    #             print(f"❌ [ERROR] API request failed: {req_error}")
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
                 
-            except Exception as api_error:
-                print(f"❌ [ERROR] Unexpected error during API call: {api_error}")
-                import traceback
-                traceback.print_exc()
-                print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
+    #         except Exception as api_error:
+    #             print(f"❌ [ERROR] Unexpected error during API call: {api_error}")
+    #             import traceback
+    #             traceback.print_exc()
+    #             print(f"   → Scrip number '{scrip_no}' was extracted but failed to send to backend")
 
-        except Exception as e:
-            print(f"\n❌ [CRITICAL ERROR] Unexpected error in scrip generation process: {e}")
-            import traceback
-            traceback.print_exc()
-            print("   → Skipping API update for this scheme")
-            return total_matched_rows
+    #     except Exception as e:
+    #         print(f"\n❌ [CRITICAL ERROR] Unexpected error in scrip generation process: {e}")
+    #         import traceback
+    #         traceback.print_exc()
+    #         print("   → Skipping API update for this scheme")
+    #         return total_matched_rows
 
     # ========================================================================
     # TESTING CODE (COMMENTED): Static Scrip Generation
     # Uncomment this block for testing without clicking "Create Scrip" button
     # ========================================================================
-    # if total_matched_rows > 0:
-    #     print("\n🧪 [TESTING MODE] Generating static scrip number...")
-    #     scrip_code = f"SCR{random.randint(100000, 999999)}"
-    #     payload = {"port_code_id": port_code_id, "scrip_code": scrip_code,"checked_total_amount": checked_total_amount,
-    #     "checked_total_count": total_matched_rows}
-    #     print(f"📤 Sending Static Scrip Code: {scrip_code} → API ...")
-    #     try:
-    #         resp = api_client.post(
-    #             API_UPDATE_SCRIP,
-    #             json=payload,
-    #             timeout=10
-    #         )
-    #         resp.raise_for_status()
-    #         print("✅ API Update Response:", resp.json())
-    #     except Exception as e:
-    #         print(f"❌ Failed to send update: {e}")
+    if total_matched_rows > 0:
+        print("\n🧪 [TESTING MODE] Generating static scrip number...")
+        scrip_code = f"SCR{random.randint(100000, 999999)}"
+        payload = {"port_code_id": port_code_id, "scrip_code": scrip_code,"checked_total_amount": checked_total_amount,
+        "checked_total_count": total_matched_rows}
+        print(f"📤 Sending Static Scrip Code: {scrip_code} → API ...")
+        try:
+            resp = api_client.post(
+                API_UPDATE_SCRIP,
+                json=payload,
+                timeout=10
+            )
+            resp.raise_for_status()
+            print("✅ API Update Response:", resp.json())
+        except Exception as e:
+            print(f"❌ Failed to send update: {e}")
 
-    # return total_matched_rows
+    return total_matched_rows
 
-
-def handle_scrip_generation(driver, wait, session_data,api_client, status_callback=None):
-    #Iterate through schemes, call processing, and navigate back.
+def handle_scrip_generation(driver, wait, session_data, api_client, status_callback=None):
+    """Iterate through schemes, call processing, and navigate back."""
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
+    
     try:
         response = api_client.post(
             API_SB_LIST,
@@ -786,11 +845,14 @@ def handle_scrip_generation(driver, wait, session_data,api_client, status_callba
         sb_data = response.json().get("data")
     except Exception as e:
         print(f"❌ Error fetching SB list: {e}")
+        show_loader_blocking(driver, "❌ Unable to reach the server. Please try again later.")
         return
 
     if not sb_data or not sb_data.get("sb_no"):
         print("⚠️ No SB numbers received from API. Exiting early.")
+        show_loader_blocking(driver, "⚠️ No data available to process.")
         return
+    
     # Navigate to Schemes List
     OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
     try:
@@ -798,36 +860,48 @@ def handle_scrip_generation(driver, wait, session_data,api_client, status_callba
         print("✅ Overlay is gone.")
     except TimeoutException:
         print("⚠️ Timeout: Overlay did not disappear, attempting click anyway.")
+
     # =========================================================
     # Added Retry and Refresh for Credit ledger & scheme count
-    #==========================================================
-    MAX_RETRIES = 2
+    # =========================================================
+    MAX_RETRIES = 3
     success = False
     loader_shown = False
+    
     for attempt in range(1, MAX_RETRIES + 1):
         print(f"--- Attempt {attempt} of {MAX_RETRIES} ---")
 
         try:
+            # Step 1: Wait for and click the Ledger Card
+            print("Waiting for Ledger Card...")
             ledger_card = wait.until(
                 EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
             )
             ledger_card.click()
             time.sleep(1)
             
-            option = wait.until(EC.element_to_be_clickable((By.XPATH, "//h2[@id='schemeCount']")))
+            # Step 2: Wait for the schemeCount element
+            print("Waiting for schemeCount element to load...")
+            option = wait.until(
+                EC.element_to_be_clickable((By.XPATH, "//h2[@id='schemeCount']"))
+            )
             option.click()
             time.sleep(1)
 
-            success=True
+            # Success - hide loader if shown
+            success = True
             if loader_shown:
                 hide_loader(driver)
+            print("✅ Successfully completed Credit Ledger and schemeCount click.")
             break
-        except Exception as e:
+
+        except (TimeoutException, NoSuchElementException) as e:
             print(f"❌ Attempt {attempt} failed: {type(e).__name__} - {e}")
+            
             if attempt < MAX_RETRIES:
-            # Show loader only after first attempt fails
+                # Show loader only after first attempt fails
                 if not loader_shown and attempt == 1:
-                    show_loader_blocking(driver, "⏳Refreshing page and retrying…")
+                    show_loader_blocking(driver, "⏳ Network seems slow. Refreshing page and retrying…")
                     loader_shown = True
                 else:
                     # Update loader message for subsequent retries
@@ -835,16 +909,19 @@ def handle_scrip_generation(driver, wait, session_data,api_client, status_callba
 
                 print("🔄 Refreshing page and retrying...")
                 driver.refresh()
+                time.sleep(2)
             else:
-            # Final attempt failed
+                # Final attempt failed
                 if loader_shown:
-                    hide_loader(driver)  # hide first loader if it was shown
-                show_loader_blocking(driver, "❌ Network seems slow, please try later.")
+                    hide_loader(driver)
+                show_loader_blocking(driver, "❌ Network seems slow, please try again later.")
                 print(f"❌ Maximum retries ({MAX_RETRIES}) reached. Operation failed.")
 
     if not success:
         print("❌ Failed to complete Ledger Card and schemeCount click after all retries.")
-    
+        return
+
+    time.sleep(1)
 
     if len(driver.window_handles) > 1:
         driver.switch_to.window(driver.window_handles[-1])
@@ -857,8 +934,9 @@ def handle_scrip_generation(driver, wait, session_data,api_client, status_callba
         scheme_cards = wait.until(EC.presence_of_all_elements_located((By.XPATH, SCHEME_CARD_XPATH)))
         num_schemes = len(scheme_cards)
         print(f"Found {num_schemes} scheme(s) to process.")
-    except Exception:
-        print("❌ Could not find scheme list container. Exiting scheme processing.")
+    except Exception as e:
+        print(f"❌ Could not find scheme list container. Exiting scheme processing. Error: {e}")
+        show_loader_blocking(driver, "❌ Could not load scheme list. Please try again.")
         return
 
     total_schemes_processed = 0
@@ -876,56 +954,78 @@ def handle_scrip_generation(driver, wait, session_data,api_client, status_callba
                 By.XPATH, f"{SCHEME_CARD_XPATH}[{scheme_index}]//div[contains(@class, 'scheme-title')]"
             )
             scheme_name = scheme_title_element.text.strip()
-        except Exception:
-            scheme_name = f"Scheme {i + 1} (Name Unknown)"
-    # ==============================================================================
-    # Addded retry and Refresh, showloader messages to  view Complete Details button
-    # ==============================================================================
-
-        BUTTON_XPATH = f"{SCHEME_CARD_XPATH}[{scheme_index}]//button[normalize-space()='View Complete Details']"
-        MAX_BUTTON_RETRIES = 2
-        btn_success = False
-        loader_shown = False
-        for attempt in range(1, MAX_BUTTON_RETRIES + 1):
-            print(f"🟦 Attempt {attempt}/{MAX_BUTTON_RETRIES} → Clicking 'View Complete Details' for {scheme_name}")
-
-        try:
-            complete_detail_btn = driver.find_element(By.XPATH, BUTTON_XPATH)
-            wait.until(EC.element_to_be_clickable((By.XPATH, BUTTON_XPATH)))
-            complete_detail_btn.click()
-            time.sleep(1)
-            driver.switch_to.window(driver.window_handles[-1])
-            if loader_shown:
-                hide_loader(driver)
-            btn_success = True
-            break 
         except Exception as e:
-            print(f"❌ Attempt {attempt} failed for button click. Error: {e}")
-            if attempt < MAX_BUTTON_RETRIES:
-            # FIRST FAILURE → show loader
-                if not loader_shown:
-                    show_loader_blocking(driver, "⏳ Button click failed, retrying…")
-                    loader_shown = True
-                else:
-                # Update loader message for further retries
-                    show_loader_blocking(driver, f"⏳ Retry attempt {attempt + 1}/{MAX_BUTTON_RETRIES}…")
-                print("🔄 Refreshing page and retrying...")
-                driver.refresh()
-                wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_CONTAINER_XPATH)))
-            else:
-                # FINAL FAILURE
-                if loader_shown:
+            print(f"⚠️ Could not get scheme name: {e}")
+            scheme_name = f"Scheme {i + 1} (Name Unknown)"
+
+        # ==============================================================================
+        # Added retry and Refresh, showloader messages to view Complete Details button
+        # ==============================================================================
+        BUTTON_XPATH = f"{SCHEME_CARD_XPATH}[{scheme_index}]//button[normalize-space()='View Complete Details']"
+        MAX_BUTTON_RETRIES = 3
+        btn_success = False
+        btn_loader_shown = False
+        
+        for btn_attempt in range(1, MAX_BUTTON_RETRIES + 1):
+            print(f"🟦 Attempt {btn_attempt}/{MAX_BUTTON_RETRIES} → Clicking 'View Complete Details' for {scheme_name}")
+
+            try:
+                complete_detail_btn = driver.find_element(By.XPATH, BUTTON_XPATH)
+                wait.until(EC.element_to_be_clickable((By.XPATH, BUTTON_XPATH)))
+                complete_detail_btn.click()
+                time.sleep(1)
+                print("✅ complete_detail_btn clicked")
+                
+                driver.switch_to.window(driver.window_handles[-1])
+                
+                # Hide loader if it was shown
+                if btn_loader_shown:
                     hide_loader(driver)
+                    
+                btn_success = True
+                break 
+                
+            except Exception as e:
+                print(f"❌ Attempt {btn_attempt} failed for button click. Error: {e}")
+                
+                if btn_attempt < MAX_BUTTON_RETRIES:
+                    # Show loader only after first failure
+                    if not btn_loader_shown and btn_attempt == 1:
+                        show_loader_blocking(driver, f"⏳ Loading {scheme_name}. Please wait…")
+                        btn_loader_shown = True
+                    else:
+                        # Update loader message for further retries
+                        show_loader_blocking(driver, f"⏳ Retry attempt {btn_attempt + 1}/{MAX_BUTTON_RETRIES} for {scheme_name}…")
+                    
+                    print("🔄 Refreshing page and retrying...")
+                    driver.refresh()
+                    time.sleep(2)
+                    
+                    try:
+                        wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_CONTAINER_XPATH)))
+                    except Exception as refresh_error:
+                        print(f"⚠️ Could not locate scheme container after refresh: {refresh_error}")
+                else:
+                    # Final failure
+                    if btn_loader_shown:
+                        hide_loader(driver)
+                    
+                    show_loader_blocking(driver, f"❌ Could not open '{scheme_name}'. Please try again later.")
+                    print(f"❌ All retries failed for View Complete Details button for {scheme_name}.")
+                    break
 
-                show_loader_blocking(driver, f"❌ The system is experiencing heavy load, and the page couldn’t open. Please try later.")
+        # Only proceed if button click was successful
+        if not btn_success:
+            print(f"⚠️ Skipping processing for {scheme_name} due to button click failure.")
+            continue
 
-                print("❌ All retries failed for View Complete Details button.")
-                break
-            #========================================================
-            matched_count = process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_callback)
+        # Process the scheme
+        try:
+            matched_count = process_scheme_data(driver, wait, sb_data, scheme_name, api_client, status_callback)
 
             if matched_count > 0:
                 total_schemes_processed += 1
+                
             driver.back()
             time.sleep(1)
             wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH)))
@@ -936,9 +1036,9 @@ def handle_scrip_generation(driver, wait, session_data,api_client, status_callba
             print(f"✅ Successfully returned to Scheme List for next iteration.")
 
         except UserCancelledAutomationException:
-            # ✅ NEW: User cancellation - re-raise immediately without trying to navigate
             print(f"⚠️ User cancelled automation for {scheme_name}. Stopping all processing.")
-            raise  # ✅ Re-raise to propagate to main()
+            raise  # Re-raise to propagate to main()
+            
         except Exception as e:
             print(f"❌ Failed to process or navigate back for {scheme_name}. Terminating loop. Error: {e}")
             try:
@@ -948,6 +1048,10 @@ def handle_scrip_generation(driver, wait, session_data,api_client, status_callba
             except:
                 pass
             break
+
+    print(f"\n✅ Processing complete. Total schemes processed: {total_schemes_processed}/{num_schemes}")
+
+
 
 
 def main(data=None,api_client=None,ui_callback=None, status_callback=None):
@@ -1021,20 +1125,32 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
             print("✅ Chrome driver initialized via webdriver_manager")
-        except Exception as e:
-            print(f"⚠️ webdriver_manager failed: {e}, trying direct initialization...")
+        except Exception as e1:
+            print(f"⚠️ webdriver_manager failed: {e1}, trying direct initialization...")
             try:
                 driver = webdriver.Chrome(options=chrome_opts)
                 print("✅ Chrome driver initialized directly")
             except Exception as e2:
                 print(f"❌ Direct initialization also failed: {e2}")
-                raise Exception(f"Failed to initialize Chrome driver: {e2}")
+                # raise Exception(f"Failed to initialize Chrome driver: {e2}")
+                raise APIException(
+                    section="WebDriver Initialization",
+                    user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
+                    technical_details=f"webdriver_manager error: {e1}\nDirect initialization error: {e2}")
+            except Exception as e_general:
+            # Catch-all for any unexpected errors
+                print(f"❌ Unexpected error during driver initialization: {e_general}")
+                raise APIException(
+                    section="WebDriver Initialization",
+                    user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
+                    technical_details=str(e_general)
+                )
         # driver.implicitly_wait(10)
-        driver.maximize_window()
+        driver.maximize_window()    
         wait = WebDriverWait(driver, 60)
-        # =================================
-        # Added Retry, Show_loader
-        # ================================
+        # =======================================
+        # Added Retry, Show_loader for URl loading
+        # =======================================
         MAX_NAV_RETRIES = 3
         page_loaded = False
         loader_shown =False
@@ -1061,11 +1177,16 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
                 else:
                     if loader_shown:
                         hide_loader(driver)
-                        show_loader_blocking(driver,"Network seems slow, Please try later")
+                        show_loader_blocking(driver,"Network seems slow, Please try again later")
                         print("❌ Failed to load page after all retries")
 
         if not page_loaded:
             raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
+            # raise PageLoadException(
+            #     section="Login page Navigation",
+            #     user_message="The page could not be loaded, due to slow network. Please try again later.",
+            #     technical_details=f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts."
+            # )
         OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
         try:
             WebDriverWait(driver, 10).until(
@@ -1091,6 +1212,12 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             print("ℹ️ No popup to remove")
         except Exception as e:
             print(f"⚠️ Popup removal failed: {e}, continuing...")
+            # raise ElementNotFoundException(
+            #     section="Login_Pop up ",
+            #     user_message="The page couldn’t load fully. Please try again.",
+            #     technical_details=f"Popup removal failed {e}"
+            # )
+
         # ===========================================================
         # Added Retry, Refresh and Show_loader messagee to Login form
         # ===========================================================
@@ -1136,7 +1263,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             except:
                 pass
             else:
-                    show_loader_blocking(driver, "❌ Login failed after multiple attempts. Please try later.")
+                    show_loader_blocking(driver, "❌ Login failed after multiple attempts. Please try again later.")
                     print("❌ Login form not found after all retries.")
                     time.sleep(0.5)  # keep loader visible for a few seconds
                     hide_loader(driver)
@@ -1144,7 +1271,13 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
 
         # ✅ Check if we actually found the login form
         if not icegate_element:
-            raise Exception("Failed to locate login form element")
+             raise Exception("Failed to locate login form element")
+            # raise ElementNotFoundException(
+            #     section="Login Form ",
+            #     user_message="The page couldn’t load fully. Please try again.",
+            #     technical_details=f"Icegate elemnet in logi box is not found {e}"
+            # )
+
 
 
         try:
@@ -1175,6 +1308,11 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             time.sleep(2)
         if not login_successful:
             raise Exception("login failed")
+            raise ElementNotFoundException(
+                section="Login_Form ",
+                user_message="The page couldn’t load fully. Please try again.",
+                technical_details=f"Failed to login {e}"
+            )
         show_loader_blocking(driver, "⏳ Matching icegate data... Please do not click or close this window.")
         time.sleep(1)  # small pause to ensure JS executes properly
 

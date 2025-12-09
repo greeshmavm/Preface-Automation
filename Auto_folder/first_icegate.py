@@ -16,7 +16,15 @@ from datetime import datetime
 import chromedriver_autoinstaller
 from Auto_folder.api_client import get_api_client
 from desktop_app.config import API_SESSION_DATA
-
+from Auto_folder.exceptions import (
+    NetworkException,
+    ElementNotFoundException,
+    PageLoadException,
+    LoginException,
+    DataExtractionException,
+    APIException,
+    UnexpectedStateException
+)
 # =========================================================
 # Loader overlay utilities (unchanged)
 # =========================================================
@@ -156,6 +164,11 @@ def fetch_credentials(session_data, api_client):
             return None
     except requests.exceptions.RequestException as e:
         print(f"❌ Failed to connect to API or request error: {e}")
+        raise APIException(
+            section="Credentials-Fetch from API",
+            user_message="Unable to reach the server right now. Please try again in a moment.",
+            technical_details=f"ConnectionError: {str(e)}"
+        )
         return None
 
 def wait_for_schemes_page(driver, wait):
@@ -168,6 +181,12 @@ def wait_for_schemes_page(driver, wait):
                 EC.presence_of_element_located((By.XPATH, "//div[@class='row scheme-list']//div[contains(@class, 'scheme')]"))
             )
         except TimeoutException:
+            raise TimeoutException(
+                section="Scheme_list",
+                user_message="Website page is not fully loaded. Please try again.",
+                technical_details="Timeout waiting for element)"
+            )
+
             pass
         
         print("✅ Scheme list page is stable.")
@@ -175,7 +194,11 @@ def wait_for_schemes_page(driver, wait):
     except TimeoutException:
         raise Exception("Failed to return to scheme list page (Timeout).")
     except Exception as e:
-        raise Exception(f"Failed to return to scheme list page: {e}")
+        raise PageLoadException(
+                section="Scheme_list",
+                user_message="Website page is not fully loaded. Please try again.",
+                technical_details=" Failed to find scheme list)"
+            )
     
 def extract_scrip_data(driver, wait):
     """ Extract scrip data from current scheme with improved element interaction. """
@@ -188,7 +211,7 @@ def extract_scrip_data(driver, wait):
     for attempt in range(1,MAX_RETRIES+1):
         try:
             if attempt > 1 and not loader_shown:
-                show_loader_blocking(driver, "⏳ Network seems slow. Retrying Scrip Generation tab… Please wait…")
+                show_loader_blocking(driver, "⏳ Network seems slow. Retrying the page, Please wait…")
             loader_shown = True
             # Wait for tab to be present
             scrip_gen_tab = wait.until(
@@ -236,11 +259,16 @@ def extract_scrip_data(driver, wait):
             print("scrip_gen tab click failed and retrying...")
             driver.refresh()
         except Exception as e:
-            print(f"❌ Failed to locate 'Scrip Generation' tab on attempt{attempt}: Error: {e}")
+            print(f"❌ Failed to locate 'Scrip Generation' tab on attempt{attempt}: Error: {e}")       
             if attempt == MAX_RETRIES:
                 show_loader_blocking(driver, "❌ Unable to reach 'Scrip Generation' tab. Please try later.")
                 time.sleep(0.1)  # give user time to see message
                 hide_loader(driver)
+                raise ElementNotFoundException(
+                    section="Scrip_Gen tab",
+                    user_message="The page couldn’t load fully. Please try again.",
+                    technical_details=f"Unable to click Scrip_Gen tab,{e}"
+                )
             return [], "SCHEME_TAB_NOT_FOUND"
         
     print("⏳ Checking if scheme has data...")
@@ -256,9 +284,14 @@ def extract_scrip_data(driver, wait):
                 print("⚠️ Scheme has no data (No matching records found)")
                 return [], "SCHEME_EMPTY"
         except NoSuchElementException:
-            print("✅ Scheme appears to have data")
+            print("✅ Scheme appears to have data")        
     except Exception as e:
         print(f"⚠️ Could not verify data existence: {e}")
+            # raise ElementNotFoundException(
+            #         section="Scrip_Gen table",
+            #         user_message="The scrip generation table contain no data.",
+            #         technical_details=f"Scrip_Gen_Table:No records found,{e}"
+            # )
 
     try:
         print("Attempting to set pagination to 100...")
@@ -274,18 +307,28 @@ def extract_scrip_data(driver, wait):
         driver.execute_script("arguments[0].click();", dropdown)
         time.sleep(0.5)
 
-        option_10 = WebDriverWait(driver, 15).until(
+        option_100 = WebDriverWait(driver, 15).until(
             EC.element_to_be_clickable((By.XPATH, "//mat-option//span[normalize-space()='100']"))
         )
-        driver.execute_script("arguments[0].click();", option_10)
+        driver.execute_script("arguments[0].click();", option_100)
         try:
             WebDriverWait(driver, 5).until(EC.staleness_of(driver.find_element(By.TAG_NAME, "table")))
             WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.TAG_NAME, "table")))
         except:
-            time.sleep(1)
+                time.sleep(1)
+                # raise ElementNotFoundException(
+                #     section="Scrip_Gen table",
+                #     user_message="The page couldn’t load fully. Please try again..",
+                #     technical_details=f"Failed to load table adding pagination,"
+                # )
     except Exception as e:
         print(f"⚠️ Warning: Failed to set pagination to 100. Error: {e}")
         print("⚠️ Proceeding with default pagination...")
+        # raise ElementNotFoundException(
+        #             section="Scrip_Gen table: set Paginaion",
+        #             user_message="The page couldn’t load fully. Please try again..",
+        #             technical_details=f"Unable to set pagination,{e}"
+        #         )
 
     type_value = "UNKNOWN_SCHEME"
     try:
@@ -296,6 +339,12 @@ def extract_scrip_data(driver, wait):
         type_value = scheme_element.text.strip()
     except NoSuchElementException:
         print("⚠️ Could not find Scheme Name element.")
+    #     raise NoSuchElementException(
+    #     section="Scheme Name",
+    #     user_message="",
+    #     technical_details="Timeout waiting for element #dataTable after 30 seconds"
+    # )
+
 
     page_counter = 1
     NEXT_BUTTON_XPATH = "//button[contains(@class,'mat-paginator-navigation-next')]"
@@ -319,6 +368,13 @@ def extract_scrip_data(driver, wait):
             print(f"  Stale elements detected. Retrying scan on page {page_counter}...")
             time.sleep(1)
             continue
+        except Exception as e:
+            raise PageLoadException(
+            section="SCrip_Gen_Table",
+            user_message="The page couldn’t load fully. Please try again.",
+            technical_details="The page is not fully loaded"
+        )
+
 
         # Extract Data from Current Page
         for row in rows:
@@ -370,6 +426,12 @@ def extract_scrip_data(driver, wait):
                 
             except Exception as e:
                 print(f"  ⚠️ Error processing row on page {page_counter}: {e}")
+                raise PageLoadException(
+                    section="SCrip_Gen_Table: Fetching rows",
+                    user_message="The page couldn’t load fully. Please try again.",
+                    technical_details=f"The page is not fully loaded, unable to fetch table rows{e}"
+                )
+
 
         # Check for Next Button
         try:
@@ -422,6 +484,12 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             print("✅ Dashboard ready (no overlay)")
     except Exception as e:
         print(f"⚠️ Dashboard overlay check failed: {e}, continuing...")
+        raise PageLoadException(
+            section="Dashboard",
+            user_message="The page couldn’t load fully. Please try again.",
+            technical_details="The Dashboard page is not fully loaded"
+        )
+
 
     # ======================================================================
     # Added Retry and refresh for Creditledger card and scheme count clicking
@@ -482,6 +550,7 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         # Handle the final failure case here if needed, e.g., assert or log a critical error.
         print("Test failed to complete the required actions after all retries.")
 
+
     time.sleep(0.5)  
     if len(driver.window_handles) > 1:
         WebDriverWait(driver, 5).until(lambda d: len(d.window_handles) > 1)
@@ -495,7 +564,12 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         num_schemes = len(scheme_cards)
     except Exception as e:
         print(f"❌ Initial scheme list load failed. Cannot proceed. Error: {e}")
-        return
+        raise PageLoadException(
+        section="Dashboard",
+        user_message="The page couldn’t load fully. Please try again.",
+        technical_details=f"Initial scheme list load failed: {e}"
+    )
+
     # available schemes xpath,including two schemes
     SCHEME_CONTAINER_XPATH = "//div[@class='row scheme-list']"
     SCHEME_DETAILS_TITLE_XPATH = "//div[contains(text(),'Overview')]"
@@ -510,7 +584,7 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         BUTTON_XPATH = f"//div[@class='row scheme-list']/div[{scheme_index}]//button[normalize-space()='View Complete Details']"
 
         # ==============================================================================
-        # ADDED REFRESH & RETRY for SChemes List,if first scheme failed- break the flow
+        # ADDED REFRESH & RETRY for SChemes List container,if first scheme failed- break the flow
         # ==============================================================================
         skip_scheme= False
         Failure =False
@@ -555,6 +629,10 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
                     break
         if Failure:
                 print("Stopping entire process because first scheme failed.")
+                raise  PageLoadException(
+                    section="Back to scheme list page",
+                    user_message="The page couldn’t load fully. Please try again.",
+                    technical_details=f"Failed navigation to scheme list for scheme 1: {e}")
         if skip_scheme:
             print(" Moving to next scheme…")
             continue
@@ -580,6 +658,11 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
                     )
                 except TimeoutException:
                     time.sleep(0.5)
+                    raise PageLoadException(
+                        section="Back to scheme list page",
+                        user_message="The page couldn’t load fully. Please try again.",
+                        technical_details=f"Unable to find overview tab"
+                    )
                 driver.back()
                 time.sleep(0.5)
                 wait_for_schemes_page(driver, wait)
@@ -589,7 +672,13 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             except Exception as recovery_error:
                 print(f"   ❌ Recovery navigation failed: {recovery_error}")
                 break
-        
+            except Exception as e:
+                    raise PageLoadException(
+                        section="Back to scheme list page",
+                        user_message="The page couldn’t load fully. Please try again.",
+                        technical_details=f"Failed:Navigation to scheme list: {e}"
+                    )
+            
         # Case 2: Scheme is empty (no data)
         elif scheme_type == "SCHEME_EMPTY":
             print(f"ℹ️ Scheme {scheme_index} has no data (empty scheme)")
@@ -617,7 +706,11 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
                 print("   ✅ Returned to Scheme Detail Overview")
             except TimeoutException:
                 print("   ⚠️ Could not confirm Scheme Detail Overview page, continuing...")
-
+                raise PageLoadException(
+                        section="Overview tab",
+                        user_message="The page couldn’t load fully. Please try again.",
+                        technical_details=f"Failed:Navigation to overview tab: {e}"
+                    )
             # Step 2: Back from Scheme Details Overview to Scheme List
             driver.back()
             time.sleep(2)
@@ -672,10 +765,23 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
 
     except requests.exceptions.Timeout:
         print("\n❌ API Request Timeout (30 seconds)")
+        raise APIException(
+        section="API Request",
+        user_message="The server is taking too long to respond. Please wait a moment and try again.",
+        technical_details="API request timeout after 30 seconds"
+    )
+
         
     except requests.exceptions.RequestException as e:
         print(f"\n❌ API Submission Failed!")
         print(f"   Error: {e}")
+        raise APIException(
+            section="API Request",
+            user_message="The server is taking too long to respond. Please wait a moment and try again..",
+            technical_details=f"API request timeout after 30 seconds{e}"
+        )
+
+    
 
     print("\n" + "="*60)
         # Remove loader and show completion message
@@ -792,14 +898,29 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
             print("✅ Chrome driver initialized via webdriver_manager")
-        except Exception as e:
-            print(f"⚠️ webdriver_manager failed: {e}, trying direct initialization...")
+        except Exception as e1:
+            print(f"⚠️ webdriver_manager initialization failed: {e}, trying direct initialization...")
+            
+            
             try:
                 driver = webdriver.Chrome(options=chrome_opts)
                 print("✅ Chrome driver initialized directly")
             except Exception as e2:
                 print(f"❌ Direct initialization also failed: {e2}")
-                raise Exception(f"Failed to initialize Chrome driver: {e2}")
+                raise APIException(
+            section="WebDriver Initialization",
+            user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
+            technical_details=f"webdriver_manager error: {e1}\nDirect initialization error: {e2}"
+        )
+        except Exception as e_general:
+    # Catch-all for any unexpected errors
+            print(f"❌ Unexpected error during driver initialization: {e_general}")
+            raise APIException(
+                    section="WebDriver Initialization",
+                    user_message="An unexpected error occurred while starting the browser. Please try again.",
+                    technical_details=str(e_general)
+                )
+
         
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)
@@ -840,8 +961,11 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                     print("❌ Failed to load page after all retries")
 
         if not page_loaded:
-            raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
-        
+             raise PageLoadException(
+                section="Page Navigation",
+                user_message="We couldn’t load the page. This may be due to slow network or server issues. Please try again after some time.",
+                technical_details=f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts"
+            )
         # Small delay to ensure page is interactive
         time.sleep(2)
         
@@ -861,6 +985,11 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                 print("✅ Overlay disappeared")
         except Exception as e:
             print(f"⚠️ Overlay check: {e}")
+            raise APIException(
+                section="Overlay",
+                user_message="The page is not fully ready yet. Please wait a moment and try again.",
+                technical_details=f"Overlay check error: {e}"
+            )
 
         # Handle popup
         try:
@@ -872,7 +1001,12 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                 time.sleep(1)
         except Exception as e:
             print(f"⚠️ Popup handling: {e}")
-        
+            raise APIException(
+                section="Pop-up in login page",
+                user_message="The page is not fully ready yet.Please wait a moment and try again.",
+                technical_details=f"Popup handling error: {e}"
+            )
+                
         # ============================================================
         # 7. LOGIN WITH RETRY LOGIC
         # ============================================================
@@ -899,6 +1033,8 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                 
             except TimeoutException:
                 print(f"❌ Login form not found (attempt {attempt + 1}/{MAX_LOGIN_RETRIES})")
+
+                
                 
                 if attempt < MAX_LOGIN_RETRIES - 1:
                     print("🔄 Refreshing page...")
@@ -916,10 +1052,17 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                     raise Exception("Login form not found after multiple retries")
 
         if not icegate_element:
-            show_loader_blocking(driver, "❌ Unable to reach login page. Please try later.")
+            show_loader_blocking(driver, "The page couldn’t load fully. Please try later.")
             time.sleep(0.1)
             hide_loader(driver)
-            raise Exception("Failed to locate login form")
+            # raise Exception("Failed to locate login form")
+            raise ElementNotFoundException(
+                section="Login form",
+                user_message="The page couldn’t load fully. Please try again.",
+                technical_details="Login form is not found"
+            )
+
+
         
         # Scroll to login form
         try:
@@ -928,7 +1071,11 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
             time.sleep(1)
         except Exception as e:
             print(f"⚠️ Scroll warning: {e}")
-
+            raise ElementNotFoundException(
+                section="Login form",
+                user_message="The page couldn’t load fully. Please try again.",
+                technical_details="failed to scroll into login form"
+            )
         # Enter credentials
         print("🔐 Entering credentials...")
         icegate_element.clear()
@@ -957,13 +1104,20 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         except TimeoutException:
             print("❌ Dashboard not loaded after login")
             # Take screenshot for debugging
+
             try:
                 screenshot_path = f"login_failed_{int(time.time())}.png"
                 driver.save_screenshot(screenshot_path)
                 print(f"📸 Screenshot saved: {screenshot_path}")
             except:
                 pass
-            raise Exception("Login failed - Dashboard not loaded")
+            # raise Exception("Login failed - Dashboard not loaded")
+            raise PageLoadException(
+                section="Login_Dashboard",
+                user_message="The page couldn’t load fully. Please try again.",
+                technical_details="Login failed-Dashboard not loaded"
+            )
+
 
         # ============================================================
         # 8. RUN MAIN AUTOMATION
@@ -973,6 +1127,7 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
 
     except Exception as e:
         print(f"\n❌ [CRITICAL] Error occurred: {e}")
+        
         import traceback
         traceback.print_exc()
         
@@ -983,9 +1138,14 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                 driver.save_screenshot(screenshot_path)
                 print(f"📸 Error screenshot: {screenshot_path}")
             except:
+                
                 pass
         
-        raise
+        raise APIException(
+            section="Automation Execution",
+            user_message="An unexpected issue occurred while processing your request. Please try again in a little while..",
+            technical_details=str(e)
+        )
         
     finally:
         if driver:
@@ -1018,7 +1178,12 @@ def run_first_icegate_automation(data=None, ui_callback=None):
         
     except Exception as e:
         print(f"❌ Automation failed: {e}")
-        raise
+        
+        raise APIException(
+            section="ICEGATE Automation",
+            user_message="The automation could not be completed. Please try again later.",
+            technical_details=str(e)
+        )
 
 
 if __name__ == "__main__":
