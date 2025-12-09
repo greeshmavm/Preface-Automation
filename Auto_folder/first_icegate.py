@@ -16,6 +16,7 @@ from datetime import datetime
 import chromedriver_autoinstaller
 from Auto_folder.api_client import get_api_client
 from desktop_app.config import API_SESSION_DATA
+from Auto_folder.loader_utils import show_loader_safe, show_loader_blocking, hide_loader
 from Auto_folder.exceptions import (
     NetworkException,
     ElementNotFoundException,
@@ -25,118 +26,6 @@ from Auto_folder.exceptions import (
     APIException,
     UnexpectedStateException
 )
-# =========================================================
-# Loader overlay utilities (unchanged)
-# =========================================================
-
-def show_loader_safe(driver, message="Automation running... please wait."):
-    """Show a non-blocking loader overlay."""
-    script = f"""
-    if (!document.getElementById('customLoader')) {{
-        var loader = document.createElement('div');
-        loader.id = 'customLoader';
-        loader.style.position = 'fixed';
-        loader.style.top = '0';
-        loader.style.left = '0';
-        loader.style.width = '100%';
-        loader.style.height = '100%';
-        loader.style.backgroundColor = 'rgba(0, 0, 0, 0.3)';
-        loader.style.zIndex = '10';
-        loader.style.pointerEvents = 'none';
-        loader.style.display = 'flex';
-        loader.style.flexDirection = 'column';
-        loader.style.alignItems = 'center';
-        loader.style.justifyContent = 'center';
-        loader.style.color = 'white';
-        loader.style.fontSize = '22px';
-        loader.style.fontFamily = 'Arial, sans-serif';
-        loader.innerHTML = `
-            <div style="border: 6px solid #f3f3f3;
-                        border-top: 6px solid #3498db;
-                        border-radius: 50%;
-                        width: 50px;
-                        height: 50px;
-                        animation: spin 1s linear infinite;">
-            </div>
-            <p style="margin-top: 15px;">{message}</p>
-        `;
-        var style = document.createElement('style');
-        style.innerHTML = `
-        @keyframes spin {{
-            0% {{ transform: rotate(0deg); }}
-            100% {{ transform: rotate(360deg); }}
-        }}
-        `;
-        document.head.appendChild(style);
-        document.body.appendChild(loader);
-    }}
-    """
-    try:
-        driver.execute_script(script)
-    except Exception as e:
-        print(f"⚠️ Could not show loader: {e}")
-
-
-def show_loader_blocking(driver, message="Processing... Please do not click."):
-    """Show a blocking overlay that prevents user interaction."""
-    script = f"""
-    if (!document.getElementById('customLoader')) {{
-        var loader = document.createElement('div');
-        loader.id = 'customLoader';
-        loader.style.position = 'fixed';
-        loader.style.top = '0';
-        loader.style.left = '0';
-        loader.style.width = '100%';
-        loader.style.height = '100%';
-        loader.style.backgroundColor = 'rgba(0, 0, 0, 0.6)';
-        loader.style.zIndex = '999999';
-        loader.style.pointerEvents = 'none';
-        loader.style.display = 'flex';
-        loader.style.flexDirection = 'column';
-        loader.style.alignItems = 'center';
-        loader.style.justifyContent = 'center';
-        loader.style.color = 'white';
-        loader.style.fontSize = '24px';
-        loader.style.fontFamily = 'Arial, sans-serif';
-        loader.innerHTML = `
-            <div style="border: 8px solid #f3f3f3;
-                        border-top: 8px solid #3498db;
-                        border-radius: 50%;
-                        width: 60px;
-                        height: 60px;
-                        animation: spin 1s linear infinite;">
-            </div>
-            <p style="margin-top: 20px;">{message}</p>
-        `;
-        var style = document.createElement('style');
-        style.innerHTML = `
-        @keyframes spin {{
-            0% {{ transform: rotate(0deg); }}
-            100% {{ transform: rotate(360deg); }}
-        }}
-        `;
-        document.head.appendChild(style);
-        document.body.appendChild(loader);
-    }}
-    """
-    try:
-        driver.execute_script(script)
-    except Exception as e:
-        print(f"⚠️ Could not show blocking loader: {e}")
-
-
-def hide_loader(driver):
-    """Remove any loader overlay."""
-    script = """
-    var loader = document.getElementById('customLoader');
-    if (loader) loader.remove();
-    """
-    try:
-        driver.execute_script(script)
-    except Exception:
-        pass
-
-
 API_SUBMIT_DATA = "api/v1/reconciliation/automation/submit/data"
 
 

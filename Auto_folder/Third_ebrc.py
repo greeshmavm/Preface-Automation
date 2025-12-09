@@ -5,8 +5,6 @@ import platform
 from datetime import datetime
 from collections import defaultdict
 import requests
-from PIL import Image, ImageFilter
-import pytesseract
 from selenium import webdriver
 from selenium.webdriver import ActionChains
 from selenium.webdriver.chrome.service import Service
@@ -17,155 +15,18 @@ from selenium.webdriver.common.by import By
 from selenium.common.exceptions import TimeoutException, NoSuchElementException, StaleElementReferenceException
 from webdriver_manager.chrome import ChromeDriverManager
 import chromedriver_autoinstaller
-from desktop_app.config import API_SESSION_DATA,EXPECTED_CAPTCHA_LENGTH
+from desktop_app.config import API_SESSION_DATA
 from Auto_folder.api_client import get_api_client
-
-def show_loader_safe(driver, message="Automation running... please wait."):
-    """Show a non-blocking loader overlay."""
-    script = f"""
-    if (!document.getElementById('customLoader')) {{
-        var loader = document.createElement('div');
-        loader.id = 'customLoader';
-        loader.style.position = 'fixed';
-        loader.style.top = '0';
-        loader.style.left = '0';
-        loader.style.width = '100%';
-        loader.style.height = '100%';
-        loader.style.backgroundColor = 'rgba(0, 0, 0, 0.3)';
-        loader.style.zIndex = '10';
-        loader.style.pointerEvents = 'none';
-        loader.style.display = 'flex';
-        loader.style.flexDirection = 'column';
-        loader.style.alignItems = 'center';
-        loader.style.justifyContent = 'center';
-        loader.style.color = 'white';
-        loader.style.fontSize = '22px';
-        loader.style.fontFamily = 'Arial, sans-serif';
-        loader.innerHTML = `
-            <div style="border: 6px solid #f3f3f3;
-                        border-top: 6px solid #3498db;
-                        border-radius: 50%;
-                        width: 50px;
-                        height: 50px;
-                        animation: spin 1s linear infinite;">
-            </div>
-            <p style="margin-top: 15px;">{message}</p>
-        `;
-        var style = document.createElement('style');
-        style.innerHTML = `
-        @keyframes spin {{
-            0% {{ transform: rotate(0deg); }}
-            100% {{ transform: rotate(360deg); }}
-        }}
-        `;
-        document.head.appendChild(style);
-        document.body.appendChild(loader);
-    }}
-    """
-    driver.execute_script(script)
-
-def show_loader_nonblocking(driver, message):
-    js = f"""
-    var loader = document.getElementById('prefaceLoader');
-    if (!loader) {{
-        loader = document.createElement('div');
-        loader.id = 'prefaceLoader';
-        loader.style.position = 'fixed';
-        loader.style.top = '0';
-        loader.style.left = '0';
-        loader.style.width = '100%';
-        loader.style.height = '100%';
-        loader.style.backgroundColor = 'rgba(0, 0, 0, 0.7)';
-        loader.style.zIndex = '2147483647';
-        loader.style.display = 'flex';
-        loader.style.flexDirection = 'column';
-        loader.style.alignItems = 'center';
-        loader.style.justifyContent = 'center';
-        loader.style.color = 'white';
-        loader.style.fontSize = '22px';
-        loader.style.fontFamily = 'Arial, sans-serif';
-        loader.style.textAlign = 'center';
-        loader.style.pointerEvents = 'none';  // 🟢 allow clicks to pass through
-        document.body.appendChild(loader);
-    }}
-    loader.innerHTML = '<div>' + arguments[0] + '</div>';
-    loader.style.display = 'flex';
-    """
-    driver.execute_script(js, message)
-
-def hide_loader(driver):
-    js_code = """
-    try {
-        let loader = document.getElementById('prefaceLoader');
-        if (loader) loader.remove();
-    } catch (e) {
-        console.error("❌ Error hiding loader:", e);
-    }
-    """
-    driver.execute_script(js_code)
-
+from Auto_folder.loader_utils import show_loader_safe, show_loader_nonblocking, hide_loader
+from Auto_folder.exceptions import (
+    ElementNotFoundException,
+    LoginException,
+    NetworkException
+)
 API_SESSION_BRC = "api/v1/reconciliation/shipping/bill/list/brc"
 API_SUBMIT_DGFT = "api/v1/reconciliation/dgft/details/update"
 
-def setup_tesseract():
-    """ Auto-configure Tesseract path based on operating system """
-    system = platform.system()
-    if system == "Windows":
-        # Common Windows installation paths
-        possible_paths = [
-            r"C:\Program Files\Tesseract-OCR\tesseract.exe",
-            r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
-            r"C:\Tesseract-OCR\tesseract.exe"
-        ]
-        
-        for path in possible_paths:
-            if os.path.exists(path):
-                pytesseract.pytesseract.tesseract_cmd = path
-                print(f"✅ Tesseract found at: {path}")
-                return True
-        print("⚠️ Tesseract not found. Please install from:")
-        return False
-        
-    elif system == "Linux":
-        # Linux typically has tesseract in PATH
-        try:
-            import subprocess
-            result = subprocess.run(['which', 'tesseract'], 
-                                   capture_output=True, text=True)
-            if result.returncode == 0:
-                tesseract_path = result.stdout.strip()
-                pytesseract.pytesseract.tesseract_cmd = tesseract_path
-                print(f"✅ Tesseract found at: {tesseract_path}")
-                return True
-            else:
-                print("⚠️ Tesseract not found. Install with:")
-                return False
-        except:
-            # If 'which' fails, assume it's in PATH
-            print("ℹ️ Assuming tesseract is in system PATH")
-            return True
-            
-    elif system == "Darwin":  # macOS
-        # macOS with Homebrew
-        possible_paths = [
-            "/usr/local/bin/tesseract",
-            "/opt/homebrew/bin/tesseract"
-        ]
-        
-        for path in possible_paths:
-            if os.path.exists(path):
-                pytesseract.pytesseract.tesseract_cmd = path
-                print(f"✅ Tesseract found at: {path}")
-                return True
-        
-        print("⚠️ Tesseract not found. Install with:")
-        return False
-    
-    return True
-
 import os
-setup_tesseract()
-
 def fetch_credentials(session_data,api_client):
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
     try:
@@ -189,86 +50,121 @@ def fetch_credentials(session_data,api_client):
         return None
 
 
-def preprocess_captcha(img):
-    """ Clean captcha image for OCR. """
-    img = img.convert("L")
-    img = img.point(lambda x: 0 if x < 140 else 255, "1")
-    img = img.filter(ImageFilter.SHARPEN)
-    img = img.resize((img.width * 2, img.height * 2))
-    return img
-
-
 def dgft_login(driver, wait, creds):
-    """ DGFT login with OCR captcha & credentials from API. """
     try:
         login_link = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#skip")))
         driver.execute_script("arguments[0].click();", login_link)
+    except TimeoutException as e:  
+        raise ElementNotFoundException(
+            section="DGFT Login - Login Page Load",
+            user_message="Login page is not full loaded due to heavy load. Please try again.",
+            technical_details=f"Timeout waiting for #skip button, Error: {str(e)}"
+        )
     except Exception as e:
         print(f"[ERROR] Could not click #skip: {e}")
-        return False
+        raise ElementNotFoundException(  
+            section="DGFT Login - Login Page Load",
+            user_message="Cannot load login page. Page may not be loaded properly. Please try again.",
+            technical_details=f"Failed to click #skip button, Error: {str(e)}"
+        )
 
-    username_field = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#username")))
-    username_field.send_keys(creds["credentials"]["username"])
+    try:  
+        username_field = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#username")))
+        username_field.send_keys(creds["credentials"]["username"])
+    except TimeoutException as e:  
+        raise ElementNotFoundException(  
+            section="DGFT Login - Username Field",
+            user_message="Username field is not appearing on login page. Please try again.",
+            technical_details=f"Timeout waiting for #username field, Error: {str(e)}"
+        )
+    except Exception as e:  #
+        raise ElementNotFoundException( 
+            section="DGFT Login - Username Entry",
+            user_message="Cannot enter username. Login form may not be loaded. Please try again.",
+            technical_details=f"Failed to enter username in #username field, Error: {str(e)}"
+        )
     
-    password_field = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#password")))
-    password_field.send_keys(creds["credentials"]["password"])
+    try: 
+        password_field = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#password")))
+        password_field.send_keys(creds["credentials"]["password"])
+    except TimeoutException as e:  
+        raise ElementNotFoundException(
+            section="DGFT Login - Password Field",
+            user_message="Password field is not appearing on login page. Please try again.",
+            technical_details=f"Timeout waiting for #password field, Error: {str(e)}"
+        )
+    except Exception as e:
+        raise ElementNotFoundException(
+            section="DGFT Login - Password Entry",
+            user_message="Cannot enter password. Login form may not be loaded. Please try again.",
+            technical_details=f"Failed to enter password in #password field, Error: {str(e)}"
+        )
 
-    # CAPTCHA OCR block
-    captcha_img_element = wait.until(EC.presence_of_element_located((By.ID, "captcha")))
-    refresh_button = driver.find_element(By.CSS_SELECTOR, ".fa.fa-refresh.font-20")
-    captcha_text = None
-    old_src = captcha_img_element.get_attribute("src")
+    try:  
+        
+        driver.execute_script("alert('Please enter the captcha and click the Login button.');")
+    except Exception as e:
+        print(f"⚠️ Could not show captcha alert: {e}")
 
-    for attempt in range(5):
-        if attempt > 0:
-            refresh_button.click()
-            time.sleep(1)
-
-        for _ in range(10):
-            new_src = captcha_img_element.get_attribute("src")
-            if new_src != old_src:
-                break
+    while True:
+        try:
+            alert = driver.switch_to.alert
             time.sleep(0.5)
-        old_src = new_src
-
-        captcha_img_element.screenshot("captcha.png")
-        img = preprocess_captcha(Image.open("captcha.png"))
-
-        captcha_text = pytesseract.image_to_string(
-            img,
-            config="--psm 8 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-        ).strip()
-
-        if captcha_text and len(captcha_text) == EXPECTED_CAPTCHA_LENGTH:
+        except:
             break
 
-    if captcha_text and len(captcha_text) == EXPECTED_CAPTCHA_LENGTH:
-        captcha_input = wait.until(EC.presence_of_element_located((By.ID, "txt_Captcha")))
-        captcha_input.clear()
-        captcha_input.send_keys(captcha_text)
-        driver.find_element(By.CSS_SELECTOR, "button[onclick='fn_JLoginSubmit()']").click()
+    try: 
+        current_url = driver.current_url
+    except Exception as e: 
+        raise NetworkException(
+            section="DGFT Login - URL Capture",
+            user_message="Cannot access page URL. Please check your internet connection and try again.",
+            technical_details=f"Failed to get current_url, Error: {str(e)}"
+        )
+    try:
+        WebDriverWait(driver, 60).until(
+            lambda d: d.current_url != current_url
+        )
+    except TimeoutException as e:
+        print("❌ Login button not clicked within 300 seconds. Exiting.")
+        raise LoginException( 
+            section="DGFT Login - User Action Timeout",
+            user_message="Login button was not clicked within 5 minutes. Please try again and click the login button after entering captcha.",
+            technical_details=f"Timeout (300s) waiting for URL change after captcha alert, Original URL: {current_url}"
+        )
+    except Exception as e: 
+        raise LoginException(
+            section="DGFT Login - URL Change Detection",
+            user_message="Error while waiting for login button click. Please try again.",
+            technical_details=f"Unexpected error waiting for URL change, Error: {str(e)}"
+        )
 
-        WebDriverWait(driver, 60).until(lambda d: "checkLogin" in d.current_url or "ApplicationRH" in d.current_url)
-    else:
-        driver.execute_script("alert('OCR failed! Please enter captcha manually.');")
-
-    # Wait for login completion
     logged_in = False
-    for _ in range(120):
+    login_check_errors = []  
+    
+    for attempt in range(120): 
         try:
             driver.find_element(By.XPATH, "//a[normalize-space()='Services']")
             logged_in = True
             break
         except NoSuchElementException:
             time.sleep(1)
+        except Exception as e:  
+            login_check_errors.append(str(e)) 
+            time.sleep(1)
 
     if not logged_in:
-        input("⚠️ Press Enter here after completing manual login...")
-        try:
-            wait.until(EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']")))
-            logged_in = True
-        except TimeoutException:
-            print("❌ Login still not detected. Exiting.")
+        print("❌ Login not detected after 120 seconds. Exiting.")
+        
+        error_details = f"Timeout (120s) waiting for Services link. Checked 120 times at 1s intervals."
+        if login_check_errors: 
+            error_details += f" Errors encountered: {', '.join(set(login_check_errors[:5]))}"  
+        
+        raise LoginException(  
+            section="DGFT Login - Verification",
+            user_message=" Services menu is not appearing. Please try again.",
+            technical_details=error_details
+        )
 
     return logged_in
 
