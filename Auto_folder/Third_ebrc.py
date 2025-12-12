@@ -21,7 +21,7 @@ from Auto_folder.loader_utils import show_loader_safe, show_loader_nonblocking, 
 from Auto_folder.exceptions import (
     ElementNotFoundException,
     LoginException,
-    NetworkException
+    NetworkException,
 )
 API_SESSION_BRC = "api/v1/reconciliation/shipping/bill/list/brc"
 API_SUBMIT_DGFT = "api/v1/reconciliation/dgft/details/update"
@@ -51,37 +51,149 @@ def fetch_credentials(session_data,api_client):
 
 
 def dgft_login(driver, wait, creds):
-    try:
-        login_link = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#skip")))
-        driver.execute_script("arguments[0].click();", login_link)
-    except TimeoutException as e:  
+# ----------------------------
+# CLICK LOGIN LINK WITH RETRY
+# ----------------------------
+    MAX_LOGIN_RETRY = 3
+    login_loaded = False
+
+    for attempt in range(1, MAX_LOGIN_RETRY + 1):
+        try:
+            # show a non-blocking loader for user feedback
+            show_loader_nonblocking(driver, f"The page is taking longer than usual to load.Retrying... (Attempt {attempt}/{MAX_LOGIN_RETRY})")
+
+            # wait and click the skip/login link
+            login_link = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "#skip")))
+            driver.execute_script("arguments[0].click();", login_link)
+
+            # give the page a short moment to render (avoid full refresh)
+            time.sleep(2)
+
+            # quick check: is username visible now?
+            try:
+                WebDriverWait(driver, 5).until(EC.visibility_of_element_located((By.CSS_SELECTOR, "#username")))
+                # success: hide loader and mark as loaded
+                hide_loader(driver)
+                login_loaded = True
+                print("✅ Login form loaded (username visible).")
+                break
+            except Exception:
+                # username not visible yet — hide current loader and retry if attempts remain
+                hide_loader(driver)
+                print("⚠️ Username not visible after clicking skip/login link.")
+
+                if attempt < MAX_LOGIN_RETRY:
+                    # brief pause before retrying
+                    time.sleep(1)
+                    continue
+                # else fall through to final failure handling below
+
+        except Exception as click_err:
+            # hide loader and log the click error
+            hide_loader(driver)
+            print(f"❌ Failed to click login link on attempt {attempt}: {click_err}")
+
+            if attempt < MAX_LOGIN_RETRY:
+                time.sleep(1)
+                continue
+            # else fall through to final failure handling below
+
+    # FINAL FAILURE (after all retries)
+    if not login_loaded:
+        # show a final, user-friendly loader message before giving up
+        show_loader_nonblocking(
+            driver,
+            "⚠️ Login page is not responding due to heavy load. Please try again later."
+        )
+        time.sleep(2)
+        hide_loader(driver)
+
         raise ElementNotFoundException(
             section="DGFT Login - Login Page Load",
-            user_message="Login page is not full loaded due to heavy load. Please try again.",
-            technical_details=f"Timeout waiting for #skip button, Error: {str(e)}"
-        )
-    except Exception as e:
-        print(f"[ERROR] Could not click #skip: {e}")
-        raise ElementNotFoundException(  
-            section="DGFT Login - Login Page Load",
-            user_message="Cannot load login page. Page may not be loaded properly. Please try again.",
-            technical_details=f"Failed to click #skip button, Error: {str(e)}"
+            user_message="The page failed to load fully. Please try again.",
+            technical_details="Username field not found after clicking skip/login link after multiple attempts."
         )
 
+#   Captcha handling
+    
+    captcha_selectors = [
+        "//img[@id='captcha']",
+      
+       "//img[@alt='Captcha']",
+       "//img[contains(@class, 'img-chptcha')]",
+       "//img[contains(@src, 'SimpleCaptcha')]",
+       "//div[@class='col-md-12']//img[@id='captcha']"
+    ]
+    
+    print("⏳ Waiting for page and captcha to load...")
+    show_loader_nonblocking(driver, "Page is loading slowly. Please wait...")
+    
+    MAX_WAIT = 60
+    start_time = time.time()
+    page_ready = False
+    captcha_found = False
+    
+    while (time.time() - start_time) < MAX_WAIT:
+        try:
+            # Check document.readyState
+            ready_state = driver.execute_script("return document.readyState")
+            
+            if ready_state == "complete" and not page_ready:
+                page_ready = True
+                print("✅ Page readyState: complete")
+            
+            # Once page is ready, look for captcha
+            if page_ready:
+                for selector in captcha_selectors:
+                    try:
+                        element = driver.find_element(By.XPATH, selector)
+                        if element.is_displayed():
+                            captcha_found = True
+                            print(f"✅ Captcha found: {selector}")
+                            break
+                    except:
+                        continue
+                
+                if captcha_found:
+                    break
+            
+            time.sleep(0.5)
+            
+        except Exception as e:
+            print(f"⚠️ Check error: {e}")
+            time.sleep(0.5)
+    
+    hide_loader(driver)
+    
+    if not captcha_found:
+        elapsed = int(time.time() - start_time)
+        show_loader_nonblocking(
+            driver,
+            "⚠️ Captcha failed to load. The page may be experiencing issues."
+        )
+        time.sleep(3)
+        hide_loader(driver)
+        
+        raise ElementNotFoundException(
+            section="DGFT Login - Captcha Load",
+            user_message="Captcha failed to load. Please try again later.",
+            technical_details=f"Captcha not found after {elapsed}s (readyState: {ready_state})"
+        )
+    
     try:  
         username_field = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#username")))
         username_field.send_keys(creds["credentials"]["username"])
     except TimeoutException as e:  
         raise ElementNotFoundException(  
             section="DGFT Login - Username Field",
-            user_message="Username field is not appearing on login page. Please try again.",
-            technical_details=f"Timeout waiting for #username field, Error: {str(e)}"
+            user_message="The page failed to load fully. Please try again later.",
+            technical_details=f"Timeout waiting for #username field, "
         )
     except Exception as e:  #
         raise ElementNotFoundException( 
             section="DGFT Login - Username Entry",
-            user_message="Cannot enter username. Login form may not be loaded. Please try again.",
-            technical_details=f"Failed to enter username in #username field, Error: {str(e)}"
+            user_message="The page failed to load fully. Please try again later.",
+            technical_details=f"Failed to enter username in #username field,"
         )
     
     try: 
@@ -90,21 +202,25 @@ def dgft_login(driver, wait, creds):
     except TimeoutException as e:  
         raise ElementNotFoundException(
             section="DGFT Login - Password Field",
-            user_message="Password field is not appearing on login page. Please try again.",
-            technical_details=f"Timeout waiting for #password field, Error: {str(e)}"
+            user_message="The page failed to load fully. Please try again later.",
+            technical_details=f"Timeout waiting for #password field "
         )
     except Exception as e:
         raise ElementNotFoundException(
             section="DGFT Login - Password Entry",
-            user_message="Cannot enter password. Login form may not be loaded. Please try again.",
-            technical_details=f"Failed to enter password in #password field, Error: {str(e)}"
+            user_message="The page failed to load fully. Please try again later.",
+            technical_details=f"Failed to enter password in #password field"
         )
-
+    
+    print("✅ Page fully loaded with captcha")
+    # ================
+    #  Login Alert modal 
+    # ===================
     try:  
         
         driver.execute_script("alert('Please enter the captcha and click the Login button.');")
     except Exception as e:
-        print(f"⚠️ Could not show captcha alert: {e}")
+        print(f"⚠️ Could not show captcha alert:")
 
     while True:
         try:
@@ -119,10 +235,10 @@ def dgft_login(driver, wait, creds):
         raise NetworkException(
             section="DGFT Login - URL Capture",
             user_message="Cannot access page URL. Please check your internet connection and try again.",
-            technical_details=f"Failed to get current_url, Error: {str(e)}"
+            technical_details=f"Failed to get current_url, Error:"
         )
     try:
-        WebDriverWait(driver, 60).until(
+        WebDriverWait(driver, 300).until(
             lambda d: d.current_url != current_url
         )
     except TimeoutException as e:
@@ -135,8 +251,8 @@ def dgft_login(driver, wait, creds):
     except Exception as e: 
         raise LoginException(
             section="DGFT Login - URL Change Detection",
-            user_message="Error while waiting for login button click. Please try again.",
-            technical_details=f"Unexpected error waiting for URL change, Error: {str(e)}"
+            user_message="The page failed to load fully. Please try again later.",
+            technical_details=f"Unexpected error waiting for URL change, Error: "
         )
 
     logged_in = False
@@ -162,7 +278,7 @@ def dgft_login(driver, wait, creds):
         
         raise LoginException(  
             section="DGFT Login - Verification",
-            user_message=" Services menu is not appearing. Please try again.",
+            user_message="The page failed to load fully. Please try again later.",
             technical_details=error_details
         )
 
@@ -306,10 +422,17 @@ def extract_ebrc_details(driver, wait):
                 continue
     except TimeoutException:
         print("⚠️ Failed to find the eBRC details table (Timeout).")
+        raise TimeoutException(
+            section="Extract Ebrc",
+            user_message="The page couldn’t load fully.Please try again.",
+            technical_details="Timeout waiting for ebrc table  "
+        )
+
     except Exception as e:
         print(f"❌ Unhandled error during eBRC extraction: {e}")
     print("ebrc_records:",ebrc_records)
     return ebrc_records
+    
 
 
 def process_shipping_bills(driver, wait, date_range, all_dgft_records,api_client,api_sb_list):
@@ -450,10 +573,16 @@ def process_shipping_bills(driver, wait, date_range, all_dgft_records,api_client
                 driver.execute_script("arguments[0].click();", reset_button)
             except Exception as e:
                 print(f"unable to click Reset button")
+                raise LoginException(
+                    section="Reset button clicking",
+                    user_message="The page couldn’t load fully.Please try again.",
+                    technical_details="Timeout waiting for ebrc table  "
+                )
 
 
 def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
     """Fetch IEC Number from DGFT portal."""
+    show_loader_nonblocking("Fetching IEC number.DO not click or close this window")
     for attempt in range(1, max_retries + 1):
         try:
             services_menu = wait.until(
@@ -483,8 +612,9 @@ def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
             print(f"⚠️ Failed to fetch IEC number (Attempt {attempt}): {e}")
             if attempt < max_retries:
                 print("🔄 Refreshing page and retrying...")
+                show_loader_nonblocking(f"Retrying IEC fetch (Attempt {attempt + 1}/{max_retries})...")
                 driver.refresh()
-                time.sleep(2)
+                time.sleep(3)
             else:
                 print("❌ All attempts failed to fetch IEC number.")
                 print("Current URL:", driver.current_url)
@@ -562,7 +692,12 @@ def submit_dgft_data(session_data, dgft_records_list, iec_number,api_client):
 
     except requests.exceptions.RequestException as e:
         print(f"❌ Failed to submit DGFT details (Error: {e})")
-        return 0
+        # return 0
+        raise NetworkException(
+        section="DGFT Data Submission",
+        user_message="Failed to submit DGFT data. Please check your internet connection or try again later.",
+        technical_details=str(e)
+    )
 
 
 def main(data=None,api_client=None,ui_callback=None):
@@ -641,11 +776,23 @@ def main(data=None,api_client=None,ui_callback=None):
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
+            driver.set_network_conditions(
+                offline=False,
+                latency=800,                # 800 ms delay
+                download_throughput=20 * 1024,   # 50 KB/s
+                upload_throughput=10 * 1024      # 20 KB/s
+            )
             print("✅ Chrome driver initialized via webdriver_manager")
         except Exception as e:
             print(f"⚠️ webdriver_manager failed: {e}, trying direct initialization...")
             try:
-                driver = webdriver.Chrome(options=chrome_opts) 
+                driver = webdriver.Chrome(options=chrome_opts)
+                driver.set_network_conditions(
+                    offline=False,
+                    latency=800,                # 800 ms delay
+                    download_throughput=50 * 1024,   # 50 KB/s
+                    upload_throughput=20 * 1024      # 20 KB/s
+                )
                 print("✅ Chrome driver initialized directly")
             except Exception as e2:
                 print(f"❌ Direct initialization also failed: {e2}")
@@ -655,26 +802,49 @@ def main(data=None,api_client=None,ui_callback=None):
         wait = WebDriverWait(driver, 60)
         MAX_NAV_RETRIES = 3
         page_loaded = False
+        loader_shown=False
         for attempt in range(MAX_NAV_RETRIES):
             try:
                 print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
                 driver.get(govt_website_url)
+                if attempt == 0:
+                    show_loader_nonblocking(driver, "⏳ Loading page, please wait...")
+                    loader_shown = True
                 # Simple wait for page load
                 print("⏳ Waiting for page to load (10 seconds)...")
                 time.sleep(2)
                 print("✅ Page loaded successfully")
                 page_loaded = True
+                if loader_shown:
+                    hide_loader(driver)
                 break  # Exit loop if successful
             except Exception as nav_error:
+                if attempt >= 0 and not loader_shown and attempt + 1 < MAX_NAV_RETRIES:  
+                    show_loader_nonblocking(
+                        driver,
+                        f"⏳  Network seems slow. Retrying the page, Please wait..."
+                    )
+                    loader_shown = True
+
                 print(f"⚠️ Navigation error on attempt {attempt + 1}: {nav_error}")
                 if attempt < MAX_NAV_RETRIES - 1:
-                    print(f"🔄 Retrying in 3 seconds...")
+                    print(f"🔄 Retrying in 2 seconds...")
                     time.sleep(2)
                 else:
-                    print("❌ Failed to load page after all retries")
+                    if loader_shown:
+                        show_loader_nonblocking(driver, "❌ Network seems slow. Please try again later.")
+                        print("❌ Failed to load page after all retries")
+        if loader_shown:
+            hide_loader(driver)
 
         if not page_loaded:
-            raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
+            # raise Exception(f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts")
+            raise ElementNotFoundException(
+                section=" website site loading",
+                user_message="Network seems slow. Please try again later",
+                technical_details="failed to load website home page"
+            )
+
         if dgft_login(driver, wait, creds):
             hide_loader(driver)
             print("✅ Successfully logged into DGFT")
@@ -693,9 +863,17 @@ def main(data=None,api_client=None,ui_callback=None):
             PAGE_LOAD_TIMEOUT = 30 
             PAGE_ELEMENT_TIMEOUT = 30 
             MAX_RETRIES = 3
+            loader_shown= False
 
             for attempt in range(1, MAX_RETRIES + 1):
                 try:
+                    if attempt>1:
+                        if not loader_shown:
+                            show_loader_nonblocking(driver,"⏳Network seems slow. Refreshing page and retrying...")
+                            loader_shown=True
+                        else:
+                            show_loader_nonblocking(driver, f"⏳Retrying...Please wait. (Attempt {attempt}/{MAX_RETRIES})")
+
                     WebDriverWait(driver, PAGE_LOAD_TIMEOUT).until(
                         lambda d: d.execute_script('return document.readyState') == 'complete',
                         message="Page did not reach 'complete' state within the timeout."
@@ -706,18 +884,36 @@ def main(data=None,api_client=None,ui_callback=None):
                         EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']"))
                     )
                     driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", services_menu)
+                    print("service menu clicked")
                     ActionChains(driver).move_to_element(services_menu).perform()
                     services_menu.click()
+                    if loader_shown:
+                        hide_loader(driver)
                     
                     break
 
-                except (TimeoutException, NoSuchElementException):
+                except (TimeoutException, NoSuchElementException)as e:
                     if attempt < MAX_RETRIES:
                         driver.refresh()
                         time.sleep(1)
                     else:
-                        raise
-
+                        if loader_shown:
+                            hide_loader(driver)
+                 
+            # Show final, failure-specific message
+                        show_loader_nonblocking(driver, "❌ Element not found after multiple retries. System seems busy.")
+                        time.sleep(1)
+                            
+                            # Now hide the final loader and raise the exception
+                        hide_loader(driver)
+                            
+                        raise ElementNotFoundException(
+                                section="Services_Menu_Click",
+                                user_message="The page failed to load fully.Please try again later.",
+                                technical_details=f"Failed to locate or click Services menu after {MAX_RETRIES} attempts. Last Error: {type(e).__name__}"
+                        )
+                    
+            # View/ cancel ebrc with Retry logic
             try:
                 wait_element = WebDriverWait(driver, PAGE_ELEMENT_TIMEOUT)
                 ebrc_option = wait_element.until(EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='eBRC']")))
@@ -731,7 +927,50 @@ def main(data=None,api_client=None,ui_callback=None):
                 time.sleep(1)
                 
             except Exception as e:
-                raise
+                print(f"⚠️ First attempt failed to click View eBRC option: {e}")
+                
+                max_retries = 2
+                retry_count = 0
+                view_ebrc_success = False
+                
+                while retry_count < max_retries:
+                    retry_count += 1
+                    
+                    # Show loader during retry
+                    message = f"🔄 Network seems slow. Retrying.. Please wait... (Attempt {retry_count}/{max_retries})"
+                    show_loader_nonblocking(driver, message)
+                    
+                    try:
+
+                        view_cancel = wait_element.until(
+                            EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='View / Cancel eBRC']"))
+                        )
+                        view_cancel.click()
+                        time.sleep(1)
+                        
+                        # Success - hide loader
+                        hide_loader(driver)
+                        view_ebrc_success = True
+                        print(f"✅ View eBRC option clicked successfully on retry attempt {retry_count}")
+                        break
+                        
+                    except Exception as retry_error:
+                        print(f"⚠️ Retry attempt {retry_count} failed: {retry_error}")
+                        time.sleep(1)
+                
+                # If all retries failed
+                if not view_ebrc_success:
+                    message = "❌ The page failed to load fully. Please try again later."
+                    show_loader_nonblocking(driver, message)
+                    time.sleep(2)  # Show error message briefly
+                    hide_loader(driver)
+                    
+                    raise ElementNotFoundException(
+                        section="View ebrc option",
+                        user_message="The page couldn't load fully. Please try again later.",
+                        technical_details=f"Failed to click View ebrc option after {max_retries} retries"
+                    )
+
 
 
 
@@ -769,6 +1008,12 @@ def main(data=None,api_client=None,ui_callback=None):
 
                 except Exception as e:
                     print(f"❌ Error during selection attempt {attempt + 1}: {e}. Retrying...")
+                    raise ElementNotFoundException(
+                        section="Fields on ebrc table fetching page",
+                        user_message="Network seems slow. Please try again later..",
+                        technical_details="Timeout waiting for element #dataTable after 30 seconds"
+                    )
+
                     time.sleep(2)
 
             if not success:
