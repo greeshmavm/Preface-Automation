@@ -522,7 +522,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     if user_choice == "cancel":
         print("❌ User cancelled confirmation. Aborting process.")
         show_loader_safe(driver, "⚠️ Unable to proceed. Process cancelled by user.")
-        time.sleep(3)
+        time.sleep(2)
         hide_loader(driver)
         # raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
         raise UserCancelledAutomationException(
@@ -791,19 +791,20 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     if total_matched_rows > 0:
         print("\n🧪 [TESTING MODE] Generating static scrip number...")
         scrip_code = f"SCR{random.randint(100000, 999999)}"
-        payload = {"port_code_id": port_code_id, "scrip_code": scrip_code,"checked_total_amount": checked_total_amount,
-        "checked_total_count": total_matched_rows}
-        print(f"📤 Sending Static Scrip Code: {scrip_code} → API ...")
-        try:
-            resp = api_client.post(
-                API_UPDATE_SCRIP,
-                json=payload,
-                timeout=10
-            )
-            resp.raise_for_status()
-            print("✅ API Update Response:", resp.json())
-        except Exception as e:
-            print(f"❌ Failed to send update: {e}")
+        # commented scrip send to api for testing purpose
+        # payload = {"port_code_id": port_code_id, "scrip_code": scrip_code,"checked_total_amount": checked_total_amount,
+        # "checked_total_count": total_matched_rows}
+        # print(f"📤 Sending Static Scrip Code: {scrip_code} → API ...")
+        # try:
+        #     resp = api_client.post(
+        #         API_UPDATE_SCRIP,
+        #         json=payload,
+        #         timeout=10
+        #     )
+        #     resp.raise_for_status()
+        #     print("✅ API Update Response:", resp.json())
+        # except Exception as e:
+        #     print(f"❌ Failed to send update: {e}")
 
     return total_matched_rows
 
@@ -830,6 +831,9 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
             )
             response.raise_for_status()
             sb_data = response.json().get("data")
+            print("📦 API SB LIST RESPONSE (FULL):")
+            print(json.dumps(response.json(), indent=2))
+
         except Exception as e:
             print(f"❌ Error fetching SB list: {e}")
             # show_loader_blocking(driver, "❌ Unable to reach the server. Please try again later.")
@@ -1081,17 +1085,17 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
 
             if matched_count > 0:
                 total_schemes_processed += 1
-                
-            driver.back()
-            time.sleep(1)
-            wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH)))
-            driver.back()
-            time.sleep(1)
-            try:
-                wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_CONTAINER_XPATH)))
-                print(f"✅ Successfully returned to Scheme List for next iteration.")
-            except Exception as e:
-                print(f"⚠️ Could not verify scheme details page: {e}")
+            navigate_back_to_scheme_list(driver, wait)   
+            # driver.back()
+            # time.sleep(1)
+            # wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH)))
+            # driver.back()
+            # time.sleep(1)
+            # try:
+            #     wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_CONTAINER_XPATH)))
+            #     print(f"✅ Successfully returned to Scheme List for next iteration.")
+            # except Exception as e:
+            #     print(f"⚠️ Could not verify scheme details page: {e}")
                 # raise PageLoadException(
                 #     section="Navigation - Back to Scheme List",
                 #     user_message="The page is taking longer than usual to load. Please try again later.",
@@ -1113,8 +1117,434 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
             break
 
     print(f"\n✅ Processing complete. Total schemes processed: {total_schemes_processed}/{num_schemes}")
+    # Return sb_data so that main() does not treat it as failure
+    return sb_data
+
+def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_list, API_UPDATE_SCRIP, api_client,
+                                   test_date="20.08.2025", max_retries=3,port_code_id=None,checked_total_amount=None,checked_total_count=None,):
+    """
+    Fetch Scrip Details from IceGate table, validate SB list, and submit Scrip No + Expiry Date to API
+    """
+        
+    def normalize_date(v):
+        if not v:
+            return ""
+        return (
+            v.replace("\u200b", "")
+            .replace("\xa0", "")
+            .replace("/", ".")
+            .replace("-", ".")
+            .strip()
+        )
+
+    def normalize_amount(v):
+        if not v:
+            return 0
+        return int(float(
+            v.replace("₹", "")
+            .replace(",", "")
+            .replace("\u200b", "")
+            .replace("\xa0", "")
+            .strip()
+        ))
+
+    
+    MAX_RETRIES = 2
+    loader_shown = False
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+
+            if attempt > 1 and not loader_shown:
+                show_loader_blocking(driver, "⏳ Network seems slow. Retrying the page, Please wait…")
+                loader_shown = True
+            # Wait for tab to be present
+            scrip_details_tab = wait.until(
+                EC.presence_of_element_located((By.XPATH, "//div[@role='tab'][.//div[contains(text(),'Scrip Details')]]"))
+            )
+            # Scroll the tab into view first
+            driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", scrip_details_tab)
+
+            # Try multiple click methods
+            click_successful = False
+
+            # Method 1: JavaScript click (most reliable when element is intercepted)
+            try:
+                driver.execute_script("arguments[0].click();", scrip_details_tab)
+                time.sleep(1)
+
+                # WAIT FOR TABLE HEADER CHANGE
+                try:
+                    WebDriverWait(driver, 20).until(
+                        EC.visibility_of_element_located((
+                            By.XPATH, "//th[contains(text(),'Scrip No')]"
+                        ))
+                    )
+                    print("✅ Scrip Details table loaded")
+                except:
+                    print("❌ Scrip Details table did NOT load")
+                    continue
+                click_successful = True
+            except Exception as js_error:
+                print(f"⚠️ JS click failed: {js_error}")
+                pass
+
+            # Method 2: ActionChains click (if JS failed)
+            if not click_successful:
+                try:
+                    from selenium.webdriver import ActionChains
+                    actions = ActionChains(driver)
+                    actions.move_to_element(scrip_details_tab).click().perform()
+                    click_successful = True
+                except Exception as action_error:
+                    print(f"⚠️ ActionChains click failed: {action_error}")
+                    pass
+
+            # Method 3: Regular click (last resort)
+            if not click_successful:
+                try:
+                    scrip_details_tab.click()
+                    click_successful = True
+                except Exception as regular_error:
+                    print(f"⚠️ Regular click failed: {regular_error}")
+                    pass
+            if click_successful:
+                print("🎯 Scrip Details tab clicked successfully")
+                if loader_shown:
+                    hide_loader(driver)
+                    loader_shown = False
+                break
+                # click failed  refresh the page and retry
+            print("scrip details tab click failed and retrying...")
+            driver.refresh()
+        except Exception as e:
+            print(f"❌ Failed to locate 'Scrip Details' tab on attempt{attempt}: Error: {e}")
+            if attempt == MAX_RETRIES:
+                show_loader_blocking(driver, "The page is taking longer than usual to load..Please try again later")
+                time.sleep(0.1)  # give user time to see message
+                hide_loader(driver)
+                raise ElementNotFoundException(
+                    section="Scrip_Details tab",
+                    user_message="The page couldn’t load fully. Please try again.",
+                    technical_details=f"Unable to click Scrip_Details tab,{e}"
+                )
+            return [], "SCHEME_TAB_NOT_FOUND"
+    try:
+    
+        print("🔄 Sorting Issue Date column (DESC)...")
+
+        header_xpath = "//th[contains(@class,'mat-column-scripIssueDate')]"
+        header_el = wait.until(EC.element_to_be_clickable((By.XPATH, header_xpath)))
+
+        # Click until aria-sort becomes "descending"
+        for _ in range(5):
+            aria_sort = header_el.get_attribute("aria-sort")
+
+            if aria_sort == "descending":
+                print("✅ Issue Date sorted (descending)")
+                break
+
+            driver.execute_script("arguments[0].click();", header_el)
+            time.sleep(1)
+
+            # Re-fetch header (Angular re-renders DOM)
+            header_el = driver.find_element(By.XPATH, header_xpath)
+        else:
+                print("⚠️ Issue Date sorting did not reach descending order")
+
+    except Exception as sort_err:
+        print(f"⚠️ Could not sort Issue Date column: {sort_err}")
+       
+    show_loader_blocking(driver, "🔍 Searching for matching Scrip details...")
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            if attempt > 1:
+                show_loader_blocking(driver, f"🔄 Retrying Scrip fetch (Attempt {attempt}/{max_retries})...")
+
+            print(
+                f"\n📌 Looking for rows with Date = {test_date}, Amount = {api_total_amount} (Attempt {attempt}/{max_retries})")
+
+            rows = driver.find_elements(By.XPATH, "//table//tbody/tr")
+            header = driver.find_elements(By.XPATH, "//table//th")
+            header_text = " ".join(h.text for h in header)
+
+            if "Scrip No" not in header_text:
+                print("❌ Wrong table loaded. Retrying...")
+                continue
+
+            if not rows:
+                raise ValueError("No table rows found on page")
+
+            for row in rows:
+                cols = row.find_elements(By.TAG_NAME, "td")
+                if len(cols) < 7:
+                    continue
+
+                scrip_no = cols[0].text.strip()
+                # issue_date = cols[1].text.strip()
+                # expiry_date = cols[2].text.strip()
+                # amount = cols[3].text.replace("₹", "").replace(",", "").strip()
+
+                # # Check issue date and amount
+                # if issue_date != test_date or float(amount) != float(api_total_amount):
+                #     continue
+                raw_issue_date = cols[1].text.strip()
+                raw_expiry_date = cols[2].text.strip()
+                raw_amount = cols[3].text.strip()
+
+                issue_date = normalize_date(raw_issue_date)
+                expiry_date = normalize_date(raw_expiry_date)
+                amount = normalize_amount(raw_amount)
+                api_amount = normalize_amount(str(api_total_amount))
+
+                # Debug prints (optional)
+                # print("DEBUG ISSUE_DATE:", repr(issue_date))
+                # print("DEBUG TEST_DATE:", repr(normalize_date(test_date)))
+                # print("DEBUG AMOUNT:", amount, "API:", api_amount)
+
+                # Correct matching condition
+                if issue_date != normalize_date(test_date):
+                    continue
+
+                if amount != api_amount:
+                    continue
 
 
+                # Click 'View SB's' and fetch SB list
+                try:
+                    show_loader_blocking(driver, f"📋 Validating SB list for Scrip {scrip_no}...")
+
+                    view_sb_link = cols[-1].find_element(By.XPATH, ".//a[text()=\"View SB's\"]")
+
+                    # Try clicking with JavaScript first to avoid interception
+                    try:
+                        driver.execute_script("arguments[0].click();", view_sb_link)
+                    except Exception as e:
+                        # If intercepted, scroll into view and retry
+                        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", view_sb_link)
+                        time.sleep(0.5)
+                        driver.execute_script("arguments[0].click();", view_sb_link)
+                        print("view sb link clicked")
+                    time.sleep(1)
+
+                    popup = wait.until(
+                        EC.visibility_of_element_located((By.XPATH, "//mat-dialog-container[@role='dialog']")))
+                    sb_elements = popup.find_elements(By.XPATH, ".//ul/li")
+                    popup_sb_list = [li.text.strip() for li in sb_elements]
+
+                    # Validate SB list
+                    print("Expected sb list:",expected_sb_list)
+                    print("Pop_up sb list:", popup_sb_list)
+                    if not all(sb in popup_sb_list for sb in expected_sb_list):
+                        print(f"❌ SB list mismatch for Scrip {scrip_no} → skipping row")
+                        try:
+                            close_btn = popup.find_element(By.XPATH, "//span[@class='material-icons pointer']")
+                            driver.execute_script("arguments[0].click();", close_btn)
+                            time.sleep(0.5)
+                        except:
+                            pass
+                        continue
+
+                    # Close modal
+                    try:
+                        close_btn = popup.find_element(By.XPATH, "//span[@class='material-icons pointer']")
+                        driver.execute_script("arguments[0].click();", close_btn)
+                        time.sleep(0.5)
+                    except:
+                        pass
+
+                except NoSuchElementException as nse:
+                    print(f"❌ View SB's button not found for Scrip {scrip_no}: {nse}")
+                    continue
+
+                except TimeoutException as te:
+                    print(f"⚠️ Popup did not appear for Scrip {scrip_no}: {te}")
+                    try:
+                        # Try to close any open popups
+                        driver.find_element(By.XPATH, "//span[@class='material-icons pointer']").click()
+                    except:
+                        pass
+                    continue
+
+                except Exception as eci:
+                    print(f"⚠️ Element blocked for Scrip {scrip_no}: {eci}")
+                    hide_loader(driver)
+                    raise ElementNotFoundException(
+                        section="Scrip Details - View SB's Button",
+                        user_message="Click is intercepted:Do not click or close the window. Please try again.",
+                        technical_details=f"ElementClickInterceptedException on View SB's button for Scrip {scrip_no}"
+                    )
+
+                except Exception as e:
+                    print(f"❌ Error fetching SB list for Scrip {scrip_no}: {e}")
+                    try:
+                        # Try to close popup if it's open
+                        driver.find_element(By.XPATH, "//span[@class='material-icons pointer']").click()
+                    except:
+                        pass
+                    continue
+
+                # If all validations passed
+                print(f"✅ MATCH FOUND: Scrip No: {scrip_no}, Expiry Date: {expiry_date}, Amount: {amount}")
+                row_details = {
+                    "scrip_no": scrip_no,
+                    "expiry_date": expiry_date,
+                    "issue_date": issue_date,
+                    "amount": amount,
+                    "sb_list": popup_sb_list
+                }
+
+                # Submit scrip details to api
+                show_loader_blocking(driver, f"📤 Submitting Scrip no {scrip_no} ")
+                payload = {
+                    "port_code_id": port_code_id,
+                    "scrip_code": scrip_no,
+                    "expiry_date": expiry_date,
+                    "checked_total_amount": checked_total_amount,
+                    "checked_total_count": checked_total_count
+                }
+
+                try:
+                    response = api_client.post(API_UPDATE_SCRIP, json=payload, timeout=10)
+                    response.raise_for_status()
+                    print(f"✅ API submitted successfully for Scrip {scrip_no}")
+                    hide_loader(driver)
+                    return {"row_details": row_details, "api_response": response.json()}
+
+                except requests.exceptions.Timeout:
+                    print(f"⚠️ API timeout for Scrip {scrip_no}")
+                    hide_loader(driver)
+                    raise APIException(
+                        section="API Submission",
+                        user_message="The server took too long to respond. Please try again.",
+                        technical_details=f"API timeout when submitting Scrip {scrip_no}"
+                    )
+
+                except requests.exceptions.HTTPError as http_err:
+                    print(f"❌ API HTTP error for Scrip {scrip_no}: {http_err}")
+                    hide_loader(driver)
+                    raise APIException(
+                        section="API Submission",
+                        user_message=f"Server returned an error. Please contact support.",
+                        technical_details=f"HTTP {response.status_code}: {str(http_err)}"
+                    )
+
+                except requests.exceptions.RequestException as api_error:
+                    print(f"❌ Failed to submit API for Scrip {scrip_no}: {api_error}")
+                    hide_loader(driver)
+                    raise APIException(
+                        section="API Submission",
+                        user_message="Failed to submit data to server. Please check your connection and try again.",
+                        technical_details=f"RequestException: {str(api_error)}"
+                    )
+
+            # If no matching row found in this attempt
+            print(f"⚠️ No matching row found in attempt {attempt}")
+
+            if attempt < max_retries:
+                print(f"🔄 Refreshing page and retrying...")
+                driver.refresh()
+                time.sleep(3)
+                # Wait for table to reload
+                try:
+                    WebDriverWait(driver, 10).until(
+                        EC.presence_of_element_located((By.XPATH, "//table//tbody/tr"))
+                    )
+                except TimeoutException:
+                    print(f"⚠️ Table did not reload after refresh")
+                    if attempt == max_retries - 1:
+                        hide_loader(driver)
+                        raise ElementNotFoundException(
+                            section="Scrip Details Table",
+                            user_message="Unable to load the Scrip details table. Please try again later.",
+                            technical_details="Table did not appear after page refresh"
+                        )
+            else:
+                print("❌ No matching row found after all attempts.")
+                hide_loader(driver)
+                raise ElementNotFoundException(
+                    section="Scrip Details",
+                    user_message=f"No Scrip found matching Date: {test_date} and Amount: {api_total_amount}. Please verify the details.",
+                    technical_details=f"No matching row after {max_retries} attempts"
+                )
+
+        except (ElementNotFoundException, APIException):
+            # Re-raise custom exceptions to be handled by caller
+            raise
+
+        except ValueError as ve:
+            print(f"⚠️ Value error during Scrip fetch (Attempt {attempt}/{max_retries}): {ve}")
+
+            if attempt < max_retries:
+                print(f"🔄 Refreshing page and retrying in 3 seconds...")
+                try:
+                    driver.refresh()
+                    time.sleep(3)
+                    WebDriverWait(driver, 10).until(
+                        EC.presence_of_element_located((By.XPATH, "//table//tbody/tr"))
+                    )
+                except Exception as refresh_error:
+                    print(f"⚠️ Error refreshing page: {refresh_error}")
+            else:
+                hide_loader(driver)
+                raise ElementNotFoundException(
+                    section="Scrip Details Table",
+                    user_message="Unable to find Scrip details table. Please try again.",
+                    technical_details=str(ve)
+                )
+
+        except Exception as e:
+            print(f"⚠️ Unexpected error during Scrip fetch (Attempt {attempt}/{max_retries}): {e}")
+
+            if attempt < max_retries:
+                print(f"🔄 Refreshing page and retrying in 3 seconds...")
+                try:
+                    driver.refresh()
+                    time.sleep(3)
+                    WebDriverWait(driver, 10).until(
+                        EC.presence_of_element_located((By.XPATH, "//table//tbody/tr"))
+                    )
+                except Exception as refresh_error:
+                    print(f"⚠️ Error refreshing page: {refresh_error}")
+            else:
+                hide_loader(driver)
+                raise NetworkException(
+                    section="Scrip Details Fetch",
+                    user_message="An unexpected error occurred. Please try again later.",
+                    technical_details=f"Unexpected error after {max_retries} attempts: {str(e)}"
+                )
+
+    # Should not reach here, but for safety
+    hide_loader(driver)
+    return None
+def navigate_back_to_scheme_list(driver, wait):
+    # 1) From Scrip Details → go to Scrip Generation tab
+    try:
+        scrip_gen_tab = wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//div[contains(text(),'Scrip Generation')]"))
+        )
+        driver.execute_script("arguments[0].click();", scrip_gen_tab)
+        time.sleep(1)
+    except:
+        print("⚠️ Could not click 'Scrip Generation' tab")
+
+    # 2) From Scrip Generation → go to Overview tab
+    try:
+        overview_tab = wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//div[contains(text(),'Overview')]"))
+        )
+        driver.execute_script("arguments[0].click();", overview_tab)
+        time.sleep(1)
+    except:
+        print("⚠️ Could not click 'Overview' tab")
+
+    # 3) Back to Scheme List
+    try:
+        driver.back()  # Exit Scheme Details Window
+        time.sleep(1)
+        wait.until(EC.visibility_of_element_located((By.XPATH, "//h5[contains(text(),'Scheme')]")))
+    except:
+        print("⚠️ Could not return back to Scheme List")
 
 
 def main(data=None,api_client=None,ui_callback=None, status_callback=None):
@@ -1389,11 +1819,87 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         time.sleep(1)  # small pause to ensure JS executes properly
 
         show_loader_safe(driver, "⏳ scrip generation started... Please do not click or close this window.")
-        handle_scrip_generation(driver, wait, session_data,api_client, status_callback)
+        sb_data = handle_scrip_generation(driver, wait, session_data, api_client, status_callback)
+
+        # handle_scrip_generation(driver, wait, session_data,api_client, status_callback)
         hide_loader(driver)
+        if not sb_data:
+            print("⚠️ Scrip Generation did not complete. Skipping Scrip Details comparison.")
+            return
         show_loader_safe(driver, "✅ Scrip generated successfully!")
         time.sleep(3)
         hide_loader(driver)
+        # ============ ONLY RUN SCRIP DETAILS FETCHING AFTER SUCCESSFUL SCRIP GENERATION ===============
+
+        show_loader_safe(driver, "⏳ Validating Scrip Details...")
+        # =========================
+        # Testing purpose added hardcoded manual sb list
+        # =======================
+        MANUAL_SB_LIST = ["3913605", "3926901", "3807426", "3844182", "3981612",
+                "4017211", "4054083", "3981611", "3840928", "3874972",
+                "3913592", "4091970", "4125118", "4222157", "4160975",
+                "3644687", "3840941", "3875898", "3926900", "3952564",
+                "3981127", "3573466", "3575874", "3676234", "3709809",
+                "3742730", "3743414", "3775641", "3775644", "3804840",
+                "3644676", "3709808", "4252247", "4323979", "4125269",
+                "4160974", "4191358", "4343716", "4451844", "4473815",
+                "4225526", "4323978", "4379855", "4054890", "4091922",
+                "4251613", "4253188", "4279059", "4315807", "4417444",
+         ]
+        
+        result = fetch_and_submit_scrip_details(
+            driver=driver,
+            wait=wait,
+            api_total_amount=sb_data["total_amount"],
+            # -----------------------------------
+            # uncomment the below one line for real use
+            # ------------------------------------
+            # expected_sb_list=sb_data["sb_no"],
+             API_UPDATE_SCRIP=API_UPDATE_SCRIP,
+            #--------------Testing -----------------
+            expected_sb_list= MANUAL_SB_LIST,
+
+            # ------------------------------
+            api_client=api_client,
+            test_date="20.08.2025"
+        )
+        # ============================
+        # GO BACK AFTER THIRD FLOW ONLY
+        # ============================
+
+        print("🔙 Navigating back after Scrip Details flow...")
+
+        # Go from Scrip Details → Scrip Generation
+        driver.back()
+        time.sleep(1)
+        wait.until(EC.visibility_of_element_located(
+            (By.XPATH, "//div[contains(text(),'Scrip Generation')]")
+        ))
+
+        # Go from Scrip Generation → Scheme Overview
+        driver.back()
+        time.sleep(1)
+        wait.until(EC.visibility_of_element_located(
+            (By.XPATH, "//div[contains(text(),'Overview')]")
+        ))
+
+        # Go from Overview → Scheme List
+        driver.back()
+        time.sleep(1)
+        wait.until(EC.visibility_of_element_located(
+            (By.XPATH, "//div[@class='row scheme-list']"))
+        )
+
+        print("🔙 Successfully returned to Scheme List")
+
+
+        hide_loader(driver)
+
+        if result:
+            show_loader_safe(driver, "✅ Scrip Details Submitted Successfully!")
+        else:
+            show_loader_safe(driver, "⚠️ Scrip Details Not Found!")
+
 
         print("\n✅ Automation completed successfully!")
     except UserCancelledAutomationException as e:

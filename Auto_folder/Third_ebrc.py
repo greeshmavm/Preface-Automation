@@ -585,34 +585,40 @@ def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
     show_loader_nonblocking("Fetching IEC number.DO not click or close this window")
     for attempt in range(1, max_retries + 1):
         try:
-            services_menu = wait.until(
-                EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']"))
-            )
-            services_menu.click()
-            iec_submenu = wait.until(
-                EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='IEC Profile Management']"))
-            )
-            iec_submenu.click()
-            IEC_detail = wait.until(
-                EC.element_to_be_clickable(
-                    (By.XPATH, "//div[@id='ContContent']//div[3]//div[1]//div[1]//a[1]")
+              if attempt > 1:
+                show_loader_nonblocking(
+                    f"Retrying to fetch IEC Number... Attempt {attempt}/{max_retries}. Please wait."
                 )
-            )
-            IEC_detail.click()
-            iec_number_xpath = "//label[normalize-space()='IEC Number']/following-sibling::p"
-            iec_element = WebDriverWait(driver, 10).until(
-                EC.presence_of_element_located((By.XPATH, iec_number_xpath))
-            )
+                services_menu = wait.until(
+                    EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']"))
+                )
+                services_menu.click()
+                iec_submenu = wait.until(
+                    EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='IEC Profile Management']"))
+                )
+                iec_submenu.click()
+                IEC_detail = wait.until(
+                    EC.element_to_be_clickable(
+                        (By.XPATH, "//div[@id='ContContent']//div[3]//div[1]//div[1]//a[1]")
+                    )
+                )
+                IEC_detail.click()
+                iec_number_xpath = "//label[normalize-space()='IEC Number']/following-sibling::p"
+                iec_element = WebDriverWait(driver, 10).until(
+                    EC.presence_of_element_located((By.XPATH, iec_number_xpath))
+                )
 
-            iec_number = iec_element.text.strip()
-            if not iec_number:
-                raise ValueError("IEC field found but empty")
-            return iec_number
+                iec_number = iec_element.text.strip()
+                if not iec_number:
+                    raise ValueError("IEC field found but empty")
+                 # SUCCESS MESSAGE
+                show_loader_nonblocking("IEC Number fetched successfully.")
+                return iec_number
         except Exception as e:
             print(f"⚠️ Failed to fetch IEC number (Attempt {attempt}): {e}")
             if attempt < max_retries:
                 print("🔄 Refreshing page and retrying...")
-                show_loader_nonblocking(f"Retrying IEC fetch (Attempt {attempt + 1}/{max_retries})...")
+                show_loader_nonblocking(f"Refreshing page and retrying.. (Attempt {attempt + 1}/{max_retries}).please wait.")
                 driver.refresh()
                 time.sleep(3)
             else:

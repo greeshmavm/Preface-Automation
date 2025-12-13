@@ -838,12 +838,12 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
-            driver.set_network_conditions(
-                    offline=False,
-                    latency=2000,                # 800 ms delay
-                    download_throughput=20 * 1024,   # 50 KB/s
-                    upload_throughput=10 * 1024      # 20 KB/s
-                )
+            # driver.set_network_conditions(
+            #         offline=False,
+            #         latency=2000,                # 800 ms delay
+            #         download_throughput=20 * 1024,   # 50 KB/s
+            #         upload_throughput=10 * 1024      # 20 KB/s
+            #     )
             print("✅ Chrome driver initialized via webdriver_manager")
         except Exception as e1:
             print(f"⚠️ webdriver_manager initialization failed: {e}, trying direct initialization...")
@@ -851,12 +851,12 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
             
             try:
                 driver = webdriver.Chrome(options=chrome_opts)
-                driver.set_network_conditions(
-                    offline=False,
-                    latency=2000,                # 800 ms delay
-                    download_throughput=20 * 1024,   # 50 KB/s
-                    upload_throughput=10 * 1024      # 20 KB/s
-                )
+                # driver.set_network_conditions(
+                #     offline=False,
+                #     latency=2000,                # 800 ms delay
+                #     download_throughput=20 * 1024,   # 50 KB/s
+                #     upload_throughput=10 * 1024      # 20 KB/s
+                # )
                 print("✅ Chrome driver initialized directly")
             except Exception as e2:
                 print(f"❌ Direct initialization also failed: {e2}")
