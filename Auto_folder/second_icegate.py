@@ -2239,16 +2239,14 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         if cancellation_occurred:
             print("📤 Sending cancellation status after browser close...")
             if status_callback:
-                # try:
-                #     status_callback('scrip_canceled', 'Scrip Generation Cancelled')
-                #     print("📤 Status callback sent: scrip_canceled")
-                # except Exception as callback_error:
-                #     print(f"⚠️ Failed to send status callback: {callback_error}")
+                try:
+                    status_callback('scrip_canceled', 'Scrip Generation Cancelled')
+                    print("📤 Status callback sent: scrip_canceled")
+                except Exception as callback_error:
+                    print(f"⚠️ Failed to send status callback: {callback_error}")
 
             # ✅ Now re-raise the exception to propagate to run_automation()
-            # raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
-                status_callback('scrip_canceled', 'Scrip Generation Cancelled')
-            return
+            raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
 def run_second_icegate_automation(data=None,ui_callback=None, status_callback=None):
     print("  🚀 SECOND ICEGATE AUTOMATION - STARTING")
     
