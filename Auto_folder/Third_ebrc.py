@@ -582,11 +582,11 @@ def process_shipping_bills(driver, wait, date_range, all_dgft_records,api_client
 
 def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
     """Fetch IEC Number from DGFT portal."""
-    show_loader_nonblocking("Fetching IEC number.DO not click or close this window")
+    show_loader_nonblocking(driver,"Fetching IEC number.DO not click or close this window")
     for attempt in range(1, max_retries + 1):
         try:
               if attempt > 1:
-                show_loader_nonblocking(
+                show_loader_nonblocking(driver,
                     f"Retrying to fetch IEC Number... Attempt {attempt}/{max_retries}. Please wait."
                 )
                 services_menu = wait.until(
@@ -612,13 +612,13 @@ def fetch_iec_number(driver, wait, current_handle=None, max_retries=3):
                 if not iec_number:
                     raise ValueError("IEC field found but empty")
                  # SUCCESS MESSAGE
-                show_loader_nonblocking("IEC Number fetched successfully.")
+                show_loader_nonblocking(driver,"IEC Number fetched successfully.")
                 return iec_number
         except Exception as e:
             print(f"⚠️ Failed to fetch IEC number (Attempt {attempt}): {e}")
             if attempt < max_retries:
                 print("🔄 Refreshing page and retrying...")
-                show_loader_nonblocking(f"Refreshing page and retrying.. (Attempt {attempt + 1}/{max_retries}).please wait.")
+                show_loader_nonblocking(driver,f"Refreshing page and retrying.. (Attempt {attempt + 1}/{max_retries}).please wait.")
                 driver.refresh()
                 time.sleep(3)
             else:
@@ -782,23 +782,23 @@ def main(data=None,api_client=None,ui_callback=None):
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
-            driver.set_network_conditions(
-                offline=False,
-                latency=800,                # 800 ms delay
-                download_throughput=20 * 1024,   # 50 KB/s
-                upload_throughput=10 * 1024      # 20 KB/s
-            )
+            # driver.set_network_conditions(
+            #     offline=False,
+            #     latency=800,                # 800 ms delay
+            #     download_throughput=20 * 1024,   # 50 KB/s
+            #     upload_throughput=10 * 1024      # 20 KB/s
+            # )
             print("✅ Chrome driver initialized via webdriver_manager")
         except Exception as e:
             print(f"⚠️ webdriver_manager failed: {e}, trying direct initialization...")
             try:
                 driver = webdriver.Chrome(options=chrome_opts)
-                driver.set_network_conditions(
-                    offline=False,
-                    latency=800,                # 800 ms delay
-                    download_throughput=50 * 1024,   # 50 KB/s
-                    upload_throughput=20 * 1024      # 20 KB/s
-                )
+                # driver.set_network_conditions(
+                #     offline=False,
+                #     latency=800,                # 800 ms delay
+                #     download_throughput=50 * 1024,   # 50 KB/s
+                #     upload_throughput=20 * 1024      # 20 KB/s
+                # )
                 print("✅ Chrome driver initialized directly")
             except Exception as e2:
                 print(f"❌ Direct initialization also failed: {e2}")

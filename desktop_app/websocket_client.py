@@ -248,7 +248,7 @@ class WebSocketClient:
                 
                 # 🔄 CHANGED: Updated error message format for consistency
                 self.ui_manager.update_status(
-                    f"❌ Automation failed: Page may not be fully loaded. Please try again",
+                    f"❌ Automation failed:The page couldn’t load fully. Please try again",
                     "error"
                 )
                 

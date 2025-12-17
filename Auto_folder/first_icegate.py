@@ -99,9 +99,12 @@ def extract_scrip_data(driver, wait):
     loader_shown = False
     for attempt in range(1,MAX_RETRIES+1):
         try:
-            if attempt > 1 and not loader_shown:
+            if not loader_shown and attempt==1:
+                show_loader_blocking(driver,"⏳ Loading Scrip Generation tab. Please wait…")
+                loader_shown=True
+            elif attempt > 1 and not loader_shown:
+                hide_loader(driver)
                 show_loader_blocking(driver, "⏳ Network seems slow. Retrying the page, Please wait…")
-            loader_shown = True
             # Wait for tab to be present
             scrip_gen_tab = wait.until(
                 EC.presence_of_element_located((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
@@ -443,6 +446,9 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         print(f"--- Attempt {attempt + 1} of {MAX_RETRIES} ---")
 
         try:
+            if not loader_shown and attempt == 1:
+                show_loader_blocking(driver, "⏳ Loading page. Please wait…")
+                loader_shown = True
             # Step 1: Wait for and click the Ledger Card
             print("Waiting for Ledger Card...")
             ledger_card_xpath = "//h5[normalize-space()='eScrip - Credit Ledger']"
@@ -467,6 +473,7 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             success = True
             if loader_shown: # hide loader if it was shown during retries
                 hide_loader(driver)
+                loader_shown=False
             break
 
         except Exception as e:
@@ -474,14 +481,18 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             
             if attempt < MAX_RETRIES:
                 # If this is not the final attempt, reload and retry
-                if not loader_shown and attempt == 1:
-                    show_loader_blocking(driver, "⏳ Refreshing page and retrying…")
-                    loader_shown = True
+                if loader_shown:
+                    hide_loader(driver)
+                show_loader_blocking(driver, "⏳ Refreshing page and retrying…")
+                loader_shown = True
                 print("Reloading page and retrying...")
                 driver.refresh()
             else:
+                if loader_shown:
+                    hide_loader(driver)
                 # This was the final attempt, log the failure
                 show_loader_blocking(driver, "❌ Network seems slow ,please try later.")
+                loader_shown=True
                 print(f"Maximum retries ({MAX_RETRIES}) reached. The operation failed.")
 
                 # Optional: Raise the exception or perform final failure handling here
@@ -531,7 +542,13 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         Failure =False
         MAX_RETRIES=2
         for attempt in range(1,MAX_RETRIES+1):
-            if attempt > 1:
+            if attempt == 1:
+                show_loader_blocking(driver,"⏳ Loading page. Please wait…")
+            else:
+                try:
+                    hide_loader(driver)
+                except:
+                    pass
                 show_loader_blocking(driver, 
                 "⏳ Network seems slow. Refreshing the page and retrying…."
              )
@@ -543,13 +560,11 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
                     WebDriverWait(driver, 5).until(
                         EC.presence_of_element_located((By.XPATH, "//*[contains(text(),'Scrip Generation')]"))
                     )
-                    if attempt > 1:
-                        hide_loader(driver)
-
+                    # ✅ SUCCESS → always hide loader
+                    hide_loader(driver)
                     break
                 except TimeoutException:
-                    if attempt > 1:
-                        hide_loader(driver)
+                    hide_loader(driver)
                     break
 
             except Exception as e:
@@ -560,9 +575,15 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
                     print("Refreshing page& retrying..")
                     driver.refresh()
                 else:
+                     # 🔴 Final failure loader
                     print("Max retries reached..",scheme_index)
-                    if attempt > 1:
-                        hide_loader(driver)
+                    hide_loader(driver)
+                    show_loader_blocking(
+                        driver,
+                        "❌ Unable to load the page. Please try again later."
+                    )
+                    
+                        
                     if scheme_index==1:
                         Failure=True
                     else:
@@ -838,12 +859,12 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
-            # driver.set_network_conditions(
-            #         offline=False,
-            #         latency=2000,                # 800 ms delay
-            #         download_throughput=20 * 1024,   # 50 KB/s
-            #         upload_throughput=10 * 1024      # 20 KB/s
-            #     )
+            driver.set_network_conditions(
+                    offline=False,
+                    latency=1500,                # 800 ms delay
+                    download_throughput=20 * 1024,   # 50 KB/s
+                    upload_throughput=10 * 1024      # 20 KB/s
+                )
             print("✅ Chrome driver initialized via webdriver_manager")
         except Exception as e1:
             print(f"⚠️ webdriver_manager initialization failed: {e}, trying direct initialization...")
@@ -851,12 +872,12 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
             
             try:
                 driver = webdriver.Chrome(options=chrome_opts)
-                # driver.set_network_conditions(
-                #     offline=False,
-                #     latency=2000,                # 800 ms delay
-                #     download_throughput=20 * 1024,   # 50 KB/s
-                #     upload_throughput=10 * 1024      # 20 KB/s
-                # )
+                driver.set_network_conditions(
+                    offline=False,
+                    latency=1500,                # 800 ms delay
+                    download_throughput=20 * 1024,   # 50 KB/s
+                    upload_throughput=10 * 1024      # 20 KB/s
+                )
                 print("✅ Chrome driver initialized directly")
             except Exception as e2:
                 print(f"❌ Direct initialization also failed: {e2}")
@@ -891,13 +912,17 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         for attempt in range(MAX_NAV_RETRIES):
             try:
                 print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
+
+                driver.get(govt_website_url)
+
+                # 🔹 Show loader AFTER navigation starts
                 if attempt == 0:
                     show_loader_blocking(driver, "⏳ Loading page, please wait...")
-                    loader_shown = True
-                elif attempt > 0:
-                    show_loader_blocking(driver, "⏳ Network seems slow. Loading page… Please wait…")
-                    loader_shown=True
-                driver.get(govt_website_url)
+                else:
+                    show_loader_blocking(
+                        driver,
+                        "⏳ Network seems slow. Loading page… Please wait…"
+                    )
                 
                 
                 # Wait for page to be ready
@@ -994,8 +1019,11 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
             if attempt > 0:
                 try:
                     if not loader_shown:
-                        show_loader_blocking(driver, "⏳ Network seems slow. Retrying login… Please wait…")
-                        loader_shown = True
+                        if attempt== 0:
+                            show_loader_blocking(driver, "⏳ Loading login page. Please wait…")
+                        else:
+                            show_loader_blocking(driver, "⏳ Network seems slow. Retrying login… Please wait…")
+                            loader_shown = True
                 except:
                     pass
             
@@ -1182,7 +1210,7 @@ def run_first_icegate_automation(data=None, ui_callback=None):
         
         raise APIException(
             section="ICEGATE Automation",
-            user_message="The automation could not be completed. Please try again later.",
+            user_message="The automation could not be completed.The page is taking too long to respond. Please try again later.",
             technical_details=str(e)
         )
 

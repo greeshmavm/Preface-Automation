@@ -3,12 +3,12 @@ import os
 from pathlib import Path
 
 # Backend URLs
-BACKEND_URL = "http://192.168.1.33:8000/" 
-BACKEND_WS_URL = "ws://192.168.1.33:8000/"
+# BACKEND_URL = "http://192.168.1.33:8000/" 
+# BACKEND_WS_URL = "ws://192.168.1.33:8000/"
 # BACKEND_URL = "http://127.0.0.1:8000/" 
 # BACKEND_WS_URL = "ws://127.0.0.1:8000/"
-# BACKEND_URL = "https://apistaging.prefaceventure.technology/" 
-# BACKEND_WS_URL = "wss://apistaging.prefaceventure.technology/"
+BACKEND_URL = "https://apistaging.prefaceventure.technology/" 
+BACKEND_WS_URL = "wss://apistaging.prefaceventure.technology/"
 
 # App Configuration
 APP_NAME = "Preface Automation Desktop"

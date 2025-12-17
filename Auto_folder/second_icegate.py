@@ -21,6 +21,7 @@ from selenium.webdriver import ActionChains
 from selenium.webdriver.common.keys import Keys
 from Auto_folder.api_client import get_api_client
 from desktop_app.config import API_SESSION_DATA
+from datetime import datetime
 from Auto_folder.loader_utils import show_loader_safe, show_loader_blocking, hide_loader
 from Auto_folder.exceptions import (
     NetworkException,
@@ -34,10 +35,13 @@ from Auto_folder.exceptions import (
 API_SB_LIST = "api/v1/reconciliation/shipping/bill/list"
 API_UPDATE_SCRIP = "api/v1/reconciliation/scrip-number/update"
 
+# class UserCancelledAutomationException(Exception):
+#     """Raised when user explicitly cancels the automation"""
+#     pass   
 class UserCancelledAutomationException(Exception):
-    """Raised when user explicitly cancels the automation"""
-    pass    
-    
+    def __init__(self, message="User cancelled automation"):
+        super().__init__(message)
+
 def fetch_credentials(session_data,api_client):
     #Fetch login credentials from backend API.
     payload = {
@@ -245,17 +249,17 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     MAX_PAGINATION_RETRIES = 3
     pagination_set = False
     for pag_attempt in range(1, MAX_PAGINATION_RETRIES + 1):
-
-    
         try:
             dropdown = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "mat-select[role='listbox']")))
             dropdown.click()
             time.sleep(1)
 
-            option_50 = wait.until(EC.element_to_be_clickable((By.XPATH, "//mat-option//span[normalize-space()='100']")))
-            option_50.click()
+            option_100 = wait.until(EC.element_to_be_clickable((By.XPATH, "//mat-option//span[normalize-space()='100']")))
+            option_100.click()
             print("pagination set as 100")
             time.sleep(3)
+            pagination_set=True
+            break
         except Exception as e:
             print(f"❌ Failed to set pagination for {scheme_name}. Error: {e}")
             if pag_attempt < MAX_PAGINATION_RETRIES:
@@ -454,7 +458,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
         hide_loader(driver)
 
         # return 0
-        return total_matched_rows
+        return total_matched_rows,sb_data
     # --- Step: Fetch API comparison values ---
     port_code = sb_data.get("port_code", "N/A")
     api_total_amount = sb_data.get("total_amount", 0.0)
@@ -504,6 +508,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
         }};
     }}
     """
+    driver.execute_script("window.userConfirmation = null;")
     driver.execute_script(modal_script)
 
     # --- Step: Wait for manual user response ---
@@ -524,15 +529,17 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
         show_loader_safe(driver, "⚠️ Unable to proceed. Process cancelled by user.")
         time.sleep(2)
         hide_loader(driver)
-        # raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
-        raise UserCancelledAutomationException(
-            section="Scrip Confirmation modal",
-            user_message="The page is not load fully. Please try again.",
-            technical_details="Scrip generation cancelled by user"
-        )
+        raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
+        # raise UserCancelledAutomationException(
+        #     section="Scrip Confirmation modal",
+        #     user_message="The page is not load fully. Please try again.",
+        #     technical_details="Scrip generation cancelled by user"
+        # )
 
 
     print("✅ User confirmed data, proceeding with scrip generation...")
+    driver.execute_script("window.__USER_CONFIRMED_SCRIP__ = true;")
+
     show_loader_safe(driver, "Generating scrip number... please wait.")
     time.sleep(1)
 
@@ -562,11 +569,11 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     #         except TimeoutException:
     #             print("❌ [ERROR] 'Create Scrip' button not found within timeout period")
     #             print("   → Skipping API update for this scheme")
-    #             return total_matched_rows
+    #             return total_matched_rows,sb_data
     #         except Exception as btn_error:
     #             print(f"❌ [ERROR] Failed to click 'Create Scrip' button: {btn_error}")
     #             print("   → Skipping API update for this scheme")
-    #             return total_matched_rows
+    #             return total_matched_rows,sb_data
 
     #         # Step 2: Wait for modal to appear (FIXED - handles Angular animation)
     #         print("\n🪟 [STEP 2/5] Waiting for scrip modal to appear...")
@@ -614,14 +621,14 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     #                 print("   → No error message found")
                 
     #             print("   → Skipping API update for this scheme")
-    #             return total_matched_rows
+    #             return total_matched_rows,sb_data
                 
     #         except Exception as modal_error:
     #             print(f"❌ [ERROR] Failed to detect modal: {modal_error}")
     #             import traceback
     #             traceback.print_exc()
     #             print("   → Skipping API update for this scheme")
-    #             return total_matched_rows
+    #             return total_matched_rows,sb_data
 
     #         # Step 3: Extract Scrip Number from modal (FIXED - improved XPath)
     #         print("\n🔎 [STEP 3/5] Extracting Scrip Number from modal...")
@@ -678,20 +685,20 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     #                 pass
                 
     #             print("   → Skipping API update for this scheme")
-    #             return total_matched_rows
+    #             return total_matched_rows,sb_data
                 
     #         except ValueError as val_error:
     #             print(f"❌ [ERROR] {val_error}")
     #             print("   → Scrip number element exists but contains no text")
     #             print("   → Skipping API update for this scheme")
-    #             return total_matched_rows
+    #             return total_matched_rows,sb_data
                 
     #         except Exception as scrip_error:
     #             print(f"❌ [ERROR] Failed to extract scrip number: {scrip_error}")
     #             import traceback
     #             traceback.print_exc()
     #             print("   → Skipping API update for this scheme")
-    #             return total_matched_rows
+    #             return total_matched_rows,sb_data
 
     #         # Step 4: Close the modal
     #         print("\n🚪 [STEP 4/5] Attempting to close modal...")
@@ -782,7 +789,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     #         import traceback
     #         traceback.print_exc()
     #         print("   → Skipping API update for this scheme")
-    #         return total_matched_rows
+    #         return total_matched_rows,sb_data
 
     # ========================================================================
     # TESTING CODE (COMMENTED): Static Scrip Generation
@@ -806,7 +813,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
         # except Exception as e:
         #     print(f"❌ Failed to send update: {e}")
 
-    return total_matched_rows
+    return total_matched_rows,sb_data
 
 def handle_scrip_generation(driver, wait, session_data, api_client, status_callback=None):
     """Iterate through schemes, call processing, and navigate back."""
@@ -814,6 +821,26 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
     MAX_API_RETRIES = 3
     sb_data = None
     api_loader_shown = False
+    # sb_data = {
+    #     "port_code": "INMAA4",
+    #     "port_code_id": 292,
+    #     "start_date": "2023-02-01",
+    #     "end_date": "2024-02-12",
+    #     "total_amount": 39063,
+    #     "total_count": 50,
+    #     "sb_no": [
+    #         "3913605", "3926901", "3807426", "3844182", "3981612",
+    #         "4017211", "4054083", "3981611", "3840928", "3874972",
+    #         "3913592", "4091970", "4125118", "4222157", "4160975",
+    #         "3644687", "3840941", "3875898", "3926900", "3952564",
+    #         "3981127", "3573466", "3575874", "3676234", "3709809",
+    #         "3742730", "3743414", "3775641", "3775644", "3804840",
+    #         "3644676", "3709808", "4252247", "4323979", "4125269",
+    #         "4160974", "4191358", "4343716", "4451844", "4473815",
+    #         "4225526", "4323978", "4379855", "4054890", "4091922",
+    #         "4251613", "4253188", "4279059", "4315807", "4417444"
+    #     ]
+    # }
     
     for api_attempt in range(1, MAX_API_RETRIES + 1):
         print(f"\n📡 Fetching SB list from API (attempt {api_attempt}/{MAX_API_RETRIES})...")
@@ -1081,11 +1108,25 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
 
         # Process the scheme
         try:
-            matched_count = process_scheme_data(driver, wait, sb_data, scheme_name, api_client, status_callback)
-
+            # 🔁 RESET confirmation flag BEFORE processing this scheme
+            driver.execute_script("window.__USER_CONFIRMED_SCRIP__ = false;")
+            matched_count,sb_data = process_scheme_data(driver, wait, sb_data, scheme_name, api_client, status_callback)
+            # old code three lines
+            # if matched_count > 0:
+            #     total_schemes_processed += 1
+            #  navigate_back_to_scheme_list(driver, wait)   
+            
             if matched_count > 0:
                 total_schemes_processed += 1
-            navigate_back_to_scheme_list(driver, wait)   
+
+            # 🔑 ONLY go back if NO records matched OR user cancelled
+            user_confirmed = driver.execute_script(
+                "return window.__USER_CONFIRMED_SCRIP__ === true;"
+            )
+
+            if matched_count == 0 or not user_confirmed:
+                navigate_back_to_scheme_list(driver, wait)
+
             # driver.back()
             # time.sleep(1)
             # wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH)))
@@ -1118,7 +1159,8 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
 
     print(f"\n✅ Processing complete. Total schemes processed: {total_schemes_processed}/{num_schemes}")
     # Return sb_data so that main() does not treat it as failure
-    return sb_data
+    return matched_count,sb_data
+   
 
 def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_list, API_UPDATE_SCRIP, api_client,
                                    test_date="20.08.2025", max_retries=3,port_code_id=None,checked_total_amount=None,checked_total_count=None,):
@@ -1237,6 +1279,9 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
 
         # Click until aria-sort becomes "descending"
         for _ in range(5):
+            driver.execute_script(
+            "arguments[0].scrollIntoView({block:'center'});", header_el
+            )
             aria_sort = header_el.get_attribute("aria-sort")
 
             if aria_sort == "descending":
@@ -1294,8 +1339,12 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
 
                 issue_date = normalize_date(raw_issue_date)
                 expiry_date = normalize_date(raw_expiry_date)
+                expiry_date_api = datetime.strptime(expiry_date, "%d.%m.%Y").strftime("%Y-%m-%d")
+
                 amount = normalize_amount(raw_amount)
                 api_amount = normalize_amount(str(api_total_amount))
+                
+                # print(f"📅 Expiry Date for API (YYYY-MM-DD): {expiry_date_api}")
 
                 # Debug prints (optional)
                 # print("DEBUG ISSUE_DATE:", repr(issue_date))
@@ -1315,6 +1364,9 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
                     show_loader_blocking(driver, f"📋 Validating SB list for Scrip {scrip_no}...")
 
                     view_sb_link = cols[-1].find_element(By.XPATH, ".//a[text()=\"View SB's\"]")
+                    driver.execute_script(
+                            "arguments[0].scrollIntoView({block:'center'});", view_sb_link
+                    )
 
                     # Try clicking with JavaScript first to avoid interception
                     try:
@@ -1388,31 +1440,53 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
                 print(f"✅ MATCH FOUND: Scrip No: {scrip_no}, Expiry Date: {expiry_date}, Amount: {amount}")
                 row_details = {
                     "scrip_no": scrip_no,
-                    "expiry_date": expiry_date,
+                    "scrip_expiry": expiry_date_api,
                     "issue_date": issue_date,
                     "amount": amount,
                     "sb_list": popup_sb_list
                 }
 
                 # Submit scrip details to api
-                show_loader_blocking(driver, f"📤 Submitting Scrip no {scrip_no} ")
+                
                 payload = {
                     "port_code_id": port_code_id,
                     "scrip_code": scrip_no,
-                    "expiry_date": expiry_date,
+                    "scrip_expiry": expiry_date_api, # ✅ YYYY-MM-DD
                     "checked_total_amount": checked_total_amount,
                     "checked_total_count": checked_total_count
                 }
-
+            
+                show_loader_blocking(driver, f"📤 Submitting Scrip details ")
                 try:
                     response = api_client.post(API_UPDATE_SCRIP, json=payload, timeout=10)
+                    print(f"API status code: {response.status_code}")
+                    # print response
+                    response_json= None
+                    try:
+                        response_json = response.json()
+                        print("📨 API Response body:")
+                        print(json.dumps(response_json, indent=2))
+                    except ValueError:
+                        print("📨 API Response (raw text):")
+                        print(response.text)
+                    # ❗ Raise only AFTER printing response
                     response.raise_for_status()
-                    print(f"✅ API submitted successfully for Scrip {scrip_no}")
+                    # ✅ SUCCESS LOADER
                     hide_loader(driver)
+                    show_loader_safe(driver, "✅ Scrip details submitted successfully!")
+                    time.sleep(1)
+                    print(f"✅ API submitted successfully for Scrip {scrip_no}")
+                    # hide_loader(driver)
                     return {"row_details": row_details, "api_response": response.json()}
 
                 except requests.exceptions.Timeout:
                     print(f"⚠️ API timeout for Scrip {scrip_no}")
+                    hide_loader(driver)
+                    show_loader_blocking(
+                            driver,
+                            "⚠️ Failed to submit scrip details.\nPlease try again."
+                    )
+                    time.sleep(2)
                     hide_loader(driver)
                     raise APIException(
                         section="API Submission",
@@ -1423,6 +1497,12 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
                 except requests.exceptions.HTTPError as http_err:
                     print(f"❌ API HTTP error for Scrip {scrip_no}: {http_err}")
                     hide_loader(driver)
+                    show_loader_blocking(
+                        driver,
+                        "❌ Failed to submit scrip details.\nServer returned an error."
+                    )
+                    time.sleep(2)
+                    hide_loader(driver)
                     raise APIException(
                         section="API Submission",
                         user_message=f"Server returned an error. Please contact support.",
@@ -1431,6 +1511,12 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
 
                 except requests.exceptions.RequestException as api_error:
                     print(f"❌ Failed to submit API for Scrip {scrip_no}: {api_error}")
+                    hide_loader(driver)
+                    show_loader_blocking(
+                        driver,
+                        "❌ Network seems slow.Please try again"
+                    )
+                    time.sleep(2)
                     hide_loader(driver)
                     raise APIException(
                         section="API Submission",
@@ -1517,34 +1603,156 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
     # Should not reach here, but for safety
     hide_loader(driver)
     return None
+# def navigate_back_to_scheme_list(driver, wait):
+#     # 1) From Scrip Details → go to Scrip Generation tab
+#     try:
+#         scrip_gen_tab = wait.until(
+#             EC.element_to_be_clickable((By.XPATH, "//div[contains(text(),'Scrip Generation')]"))
+#         )
+#         driver.execute_script("arguments[0].click();", scrip_gen_tab)
+#         time.sleep(1)
+#     except:
+#         print("⚠️ Could not click 'Scrip Generation' tab")
+
+#     # 2) From Scrip Generation → go to Overview tab
+#     try:
+#         overview_tab = wait.until(
+#             EC.element_to_be_clickable((By.XPATH, "//div[contains(text(),'Overview')]"))
+#         )
+#         driver.execute_script("arguments[0].click();", overview_tab)
+#         time.sleep(1)
+#     except:
+#         print("⚠️ Could not click 'Overview' tab")
+
+#     # 3) Back to Scheme List
+#     # try:
+#     #     driver.back()  # Exit Scheme Details Window
+#     #     time.sleep(1)
+#     #     wait.until(EC.visibility_of_element_located((By.XPATH, "//h5[contains(text(),'Scheme')]")))
+#     # except:
+#     #     print("⚠️ Could not return back to Scheme List")
+#     try:
+#         time.sleep(1)
+
+#         # ✅ SAFETY CHECK — did we really reach Scheme List?
+#         if "available-schemes" not in driver.current_url:
+#             print("⚠️ Back navigation failed, forcing Scheme List URL")
+#             driver.get(
+#                 "https://foservices.icegate.gov.in/#/credit-ledger/available-schemes"
+#             )
+
+#         # ✅ FINAL GUARANTEE — wait for Scheme List DOM
+#         wait.until(
+#             EC.presence_of_element_located(
+#                 (By.XPATH, "//div[@class='row scheme-list']")
+#             )
+#         )
+
+#         time.sleep(3)
+
+#         print("✅ Successfully returned to Scheme List")
+
+#     except Exception as e:
+#         print(f"⚠️ Failed to navigate back to Scheme List: {e}")
 def navigate_back_to_scheme_list(driver, wait):
-    # 1) From Scrip Details → go to Scrip Generation tab
-    try:
-        scrip_gen_tab = wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//div[contains(text(),'Scrip Generation')]"))
-        )
-        driver.execute_script("arguments[0].click();", scrip_gen_tab)
-        time.sleep(1)
-    except:
-        print("⚠️ Could not click 'Scrip Generation' tab")
+    """
+    Reliable navigation back to Scheme List with retries and proper loader handling.
+    Affects ONLY navigation back logic.
+    """
 
-    # 2) From Scrip Generation → go to Overview tab
-    try:
-        overview_tab = wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//div[contains(text(),'Overview')]"))
-        )
-        driver.execute_script("arguments[0].click();", overview_tab)
-        time.sleep(1)
-    except:
-        print("⚠️ Could not click 'Overview' tab")
+    MAX_RETRIES = 3
+    loader_shown = False
 
-    # 3) Back to Scheme List
-    try:
-        driver.back()  # Exit Scheme Details Window
-        time.sleep(1)
-        wait.until(EC.visibility_of_element_located((By.XPATH, "//h5[contains(text(),'Scheme')]")))
-    except:
-        print("⚠️ Could not return back to Scheme List")
+    for attempt in range(1, MAX_RETRIES + 1):
+        print(f"🔙 Navigating back to Scheme List (attempt {attempt}/{MAX_RETRIES})")
+
+        try:
+            # 🔹 Always hide any previous loader before new step
+            try:
+                hide_loader(driver)
+                loader_shown = False
+            except:
+                pass
+
+            # ===============================
+            # STEP 1: Go to Scrip Generation
+            # ===============================
+            show_loader_blocking(driver, "🔙 Returning to Scrip Generation tab...")
+            loader_shown = True
+
+            scrip_gen_tab = wait.until(
+                EC.element_to_be_clickable((By.XPATH, "//div[contains(text(),'Scrip Generation')]"))
+            )
+            driver.execute_script("arguments[0].click();", scrip_gen_tab)
+            time.sleep(1)
+
+            hide_loader(driver)
+            loader_shown = False
+
+            # ===============================
+            # STEP 2: Go to Overview
+            # ===============================
+            show_loader_blocking(driver, "🔙 Returning to Overview tab...")
+            loader_shown = True
+
+            overview_tab = wait.until(
+                EC.element_to_be_clickable((By.XPATH, "//div[contains(text(),'Overview')]"))
+            )
+            driver.execute_script("arguments[0].click();", overview_tab)
+            time.sleep(1)
+
+            hide_loader(driver)
+            loader_shown = False
+
+            # ===============================
+            # STEP 3: Ensure Scheme List
+            # ===============================
+            show_loader_blocking(driver, "🔙 Loading Scheme List...")
+            loader_shown = True
+
+            # If Angular routing failed, force URL
+            if "available-schemes" not in driver.current_url:
+                driver.get("https://foservices.icegate.gov.in/#/credit-ledger/available-schemes")
+
+            wait.until(
+                EC.presence_of_element_located(
+                    (By.XPATH, "//div[@class='row scheme-list']")
+                )
+            )
+
+            hide_loader(driver)
+            loader_shown = False
+
+            print("✅ Successfully returned to Scheme List")
+            return  # ✅ EXIT FUNCTION SUCCESSFULLY
+
+        except Exception as e:
+            print(f"⚠️ Navigation attempt {attempt} failed: {e}")
+
+            try:
+                hide_loader(driver)
+                loader_shown = False
+            except:
+                pass
+
+            if attempt < MAX_RETRIES:
+                show_loader_blocking(
+                    driver,
+                    "⏳ Network seems slow. Retrying navigation…"
+                )
+                loader_shown = True
+                time.sleep(2)
+                driver.refresh()
+                time.sleep(2)
+            else:
+                show_loader_blocking(
+                    driver,
+                    "❌ The page is taking too long to respond.Please try again later."
+                )
+                time.sleep(3)
+                hide_loader(driver)
+                print("❌ Failed to navigate back to Scheme List after retries")
+                return
 
 
 def main(data=None,api_client=None,ui_callback=None, status_callback=None):
@@ -1617,6 +1825,8 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         try:
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
+            # ✅ INITIALIZE CONFIRMATION FLAG (VERY IMPORTANT)
+            driver.execute_script("window.__USER_CONFIRMED_SCRIP__ = false;")
             # driver.set_network_conditions(
             #     offline=False,
             #     latency=2000,                # 800 ms delay
@@ -1628,6 +1838,8 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             print(f"⚠️ webdriver_manager failed: {e1}, trying direct initialization...")
             try:
                 driver = webdriver.Chrome(options=chrome_opts)
+                # ✅ INITIALIZE CONFIRMATION FLAG
+                driver.execute_script("window.__USER_CONFIRMED_SCRIP__ = false;")
                 # driver.set_network_conditions(
                 #     offline=False,
                 #     latency=2000,                # 800 ms delay
@@ -1683,7 +1895,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
                         show_loader_blocking(driver,"Network seems slow, Retrying...")
                         loader_shown= True
                     else:
-                        show_loader_blocking(driver, f"⏳ Retry attempt {attempt + 1} of {MAX_NAV_RETRIES}...")
+                        show_loader_blocking(driver, f"⏳ The page is taking too long to respond.Retrying.. please wait...")
                     print(f"🔄 Retrying in 3 seconds...")
                     time.sleep(3)
                 else:
@@ -1819,19 +2031,29 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         time.sleep(1)  # small pause to ensure JS executes properly
 
         show_loader_safe(driver, "⏳ scrip generation started... Please do not click or close this window.")
-        sb_data = handle_scrip_generation(driver, wait, session_data, api_client, status_callback)
+        try:
+            matched_count,sb_data = handle_scrip_generation(driver, wait, session_data, api_client, status_callback)
+        except UserCancelledAutomationException:
+            print("ℹ️ User clicked CANCEL. Stopping automation cleanly.")
+            cancellation_occurred = True
+            return
+        # check user click confirm button on scrip confirmation modal
+        user_confirmed = driver.execute_script(
+            "return window.__USER_CONFIRMED_SCRIP__ === true;"
+        )
+
 
         # handle_scrip_generation(driver, wait, session_data,api_client, status_callback)
         hide_loader(driver)
-        if not sb_data:
+        if not matched_count:
             print("⚠️ Scrip Generation did not complete. Skipping Scrip Details comparison.")
             return
         show_loader_safe(driver, "✅ Scrip generated successfully!")
         time.sleep(3)
         hide_loader(driver)
-        # ============ ONLY RUN SCRIP DETAILS FETCHING AFTER SUCCESSFUL SCRIP GENERATION ===============
-
-        show_loader_safe(driver, "⏳ Validating Scrip Details...")
+        # ============ ONLY RUN SCRIP DETAILS FETCHING IF USER CLICKED CONFIRM BUTTON==============
+        if user_confirmed:
+            show_loader_safe(driver, "⏳ Fetching Scrip Details...")
         # =========================
         # Testing purpose added hardcoded manual sb list
         # =======================
@@ -1845,60 +2067,103 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
                 "4160974", "4191358", "4343716", "4451844", "4473815",
                 "4225526", "4323978", "4379855", "4054890", "4091922",
                 "4251613", "4253188", "4279059", "4315807", "4417444",
-         ]
+        ]
         
-        result = fetch_and_submit_scrip_details(
-            driver=driver,
-            wait=wait,
-            api_total_amount=sb_data["total_amount"],
-            # -----------------------------------
-            # uncomment the below one line for real use
-            # ------------------------------------
-            # expected_sb_list=sb_data["sb_no"],
-             API_UPDATE_SCRIP=API_UPDATE_SCRIP,
-            #--------------Testing -----------------
-            expected_sb_list= MANUAL_SB_LIST,
+        # fetching scrip details exceuted only if user clicked
+        # ---------------------------------------------------
+        if user_confirmed:
+            # ENSURE we are still inside Scheme Details window
 
-            # ------------------------------
-            api_client=api_client,
-            test_date="20.08.2025"
-        )
+            show_loader_safe(driver, "⏳ Fetching Scrip Details...")
+            
+            result = fetch_and_submit_scrip_details(
+                driver=driver,
+                wait=wait,
+                api_total_amount=sb_data["total_amount"],
+                expected_sb_list=MANUAL_SB_LIST,
+                API_UPDATE_SCRIP=API_UPDATE_SCRIP,
+                api_client=api_client,
+                port_code_id=sb_data.get("port_code_id"),
+                test_date="20.08.2025"
+            )
+            # ==========================================
+            # PRODUCTION USE OR CURRENT DATE And Real SBS
+            # ==========================================
+            # if user_confirmed:
+
+            #     show_loader_safe(driver, "⏳ Fetching Scrip Details...")
+            
+            # UNCOMMENT THE BELOW CODE BLOCK F
+            # today_date = datetime.today().strftime("%d.%m.%Y")
+
+            # result = fetch_and_submit_scrip_details(
+            #     driver=driver,
+            #     wait=wait,
+            #     api_total_amount=sb_data["total_amount"],
+            #     expected_sb_list=sb_data["sb_no"],
+            #     API_UPDATE_SCRIP=API_UPDATE_SCRIP,
+            #     api_client=api_client,
+            #     test_date=today_date
+            # )
+        else:
+            show_loader_safe(driver, "⚠️ Process cancelled by user. No further actions will be executed.")
+            time.sleep(2)
+            return
+
+        hide_loader(driver)
+        if result:
+            show_loader_blocking(driver,"✅ Scrip Details Submitted Successfully!")
+        else:
+            show_loader_safe(driver, "⚠️ Scrip Details Not Found!") 
+            # raise UserCancelledAutomationException("User cancelled scrip generation")   
         # ============================
         # GO BACK AFTER THIRD FLOW ONLY
         # ============================
+        # if user_confirmed:
+        #     print("🔙 Navigating back after Scrip Details flow...")
 
-        print("🔙 Navigating back after Scrip Details flow...")
+        #     # Go from Scrip Details → Scrip Generation
+        #     driver.back()
+        #     time.sleep(1)
+        #     wait.until(EC.visibility_of_element_located(
+        #         (By.XPATH, "//div[contains(text(),'Scrip Generation')]")
+        #     ))
 
-        # Go from Scrip Details → Scrip Generation
-        driver.back()
-        time.sleep(1)
-        wait.until(EC.visibility_of_element_located(
-            (By.XPATH, "//div[contains(text(),'Scrip Generation')]")
-        ))
+        #     # Go from Scrip Generation → Scheme Overview
+        #     driver.back()
+        #     time.sleep(1)
+        #     wait.until(EC.visibility_of_element_located(
+        #         (By.XPATH, "//div[contains(text(),'Overview')]")
+        #     ))
 
-        # Go from Scrip Generation → Scheme Overview
-        driver.back()
-        time.sleep(1)
-        wait.until(EC.visibility_of_element_located(
-            (By.XPATH, "//div[contains(text(),'Overview')]")
-        ))
+        #     # Go from Overview → Scheme List
+        #     driver.back()
+        #     time.sleep(1)
+        #     wait.until(EC.visibility_of_element_located(
+        #         (By.XPATH, "//div[@class='row scheme-list']"))
+        #     )
+        #     time.sleep(1)
 
-        # Go from Overview → Scheme List
-        driver.back()
-        time.sleep(1)
-        wait.until(EC.visibility_of_element_located(
-            (By.XPATH, "//div[@class='row scheme-list']"))
-        )
-
-        print("🔙 Successfully returned to Scheme List")
+        #     print("🔙 Successfully returned to Scheme List")
 
 
-        hide_loader(driver)
+        #     hide_loader(driver)
 
-        if result:
-            show_loader_safe(driver, "✅ Scrip Details Submitted Successfully!")
-        else:
-            show_loader_safe(driver, "⚠️ Scrip Details Not Found!")
+        #     if result:
+        #         show_loader_safe(driver, "✅ Scrip Details Submitted Successfully!")
+        #     else:
+        #         show_loader_safe(driver, "⚠️ Scrip Details Not Found!")
+        if user_confirmed:
+            print("🔙 Navigating back after Scrip Details flow...")
+
+            navigate_back_to_scheme_list(driver, wait)
+
+            if result:
+                show_loader_safe(driver, "✅ Scrip Details Submitted Successfully!")
+            else:
+                show_loader_safe(driver, "⚠️ Scrip Details Not Found!")
+
+
 
 
         print("\n✅ Automation completed successfully!")
@@ -1932,16 +2197,16 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         if cancellation_occurred:
             print("📤 Sending cancellation status after browser close...")
             if status_callback:
-                try:
-                    status_callback('scrip_canceled', 'Scrip Generation Cancelled')
-                    print("📤 Status callback sent: scrip_canceled")
-                except Exception as callback_error:
-                    print(f"⚠️ Failed to send status callback: {callback_error}")
-            
+                # try:
+                #     status_callback('scrip_canceled', 'Scrip Generation Cancelled')
+                #     print("📤 Status callback sent: scrip_canceled")
+                # except Exception as callback_error:
+                #     print(f"⚠️ Failed to send status callback: {callback_error}")
+
             # ✅ Now re-raise the exception to propagate to run_automation()
-            raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
-
-
+            # raise UserCancelledAutomationException("Scrip Generation Cancelled by user")
+                status_callback('scrip_canceled', 'Scrip Generation Cancelled')
+            return
 def run_second_icegate_automation(data=None,ui_callback=None, status_callback=None):
     print("  🚀 SECOND ICEGATE AUTOMATION - STARTING")
     
