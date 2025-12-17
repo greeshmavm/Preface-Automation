@@ -107,13 +107,15 @@ def login_to_icegate(driver, wait, username, password):
     MAX_LOGIN_RETRIES = 3
     login_successful = False
     loader_shown = False
+    show_loader_blocking(driver,"⏳ Authenticating login information.")
+    loader_shown=True
     for attempt in range(MAX_LOGIN_RETRIES):
         print(f"\n🔑 Login form filling attempt {attempt + 1}/{MAX_LOGIN_RETRIES}")
         try:
             # Show loader for retries (after first attempt fails)
             if attempt > 0:
                 if not loader_shown:
-                    show_loader_blocking(driver, "⏳ Network seems slow. Retrying login… Please wait…")
+                    show_loader_blocking(driver, "⏳ Network seems slow.<br>Retrying login… Please wait…")
                     loader_shown = True
                 
                 print("🔄 Refreshing page before retry...")
@@ -168,7 +170,7 @@ def login_to_icegate(driver, wait, username, password):
                     pass
     if not form_filled:
         try:
-            show_loader_blocking(driver,"The page is taking longer than usual to load..Please try again later")
+            show_loader_blocking(driver,"The page is taking longer than usual to load.<br>Please try again later")
             time.sleep(3)
             hide_loader(driver)
         except:
@@ -196,14 +198,15 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     MAX_RETRIES = 2
     click_success = False
     loader_shown = False  # Track if loader is displayed
-
+    show_loader_blocking(driver,"Loading scrip Generation Tab..")
+    loader_shown=True
     for attempt in range(1, MAX_RETRIES + 1):
         print(f"\n⏳ Trying to click 'Scrip Generation' tab... Attempt {attempt}/{MAX_RETRIES}")
 
         try:
             if attempt > 1:
                 if not loader_shown:
-                    show_loader_blocking(driver, "⏳ Network seems slow. Retrying the page, Please wait…")
+                    show_loader_blocking(driver, "⏳ Network seems slow. <br> Retrying the page, Please wait.")
                     loader_shown = True
             
             print("wait for scrip gen tab")
@@ -236,13 +239,13 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
                 if loader_shown:
                     hide_loader(driver)
                 
-                show_loader_blocking(driver, "❌ We're having trouble loading the page. Please try again in a moment.")
+                show_loader_blocking(driver, "❌ The page is taking longer than usual to load.<br> Please try again in a moment.")
                 time.sleep(3)
                 hide_loader(driver)
                 
                 raise ElementNotFoundException(
                     section="Scrip Generation Tab",
-                    user_message="We're having trouble loading the page. Please try again in a moment.",
+                    user_message="The page is taking longer than usual to load.<br> Please try again in a moment.",
                     technical_details=f"Failed to click 'Scrip Generation' tab after {MAX_RETRIES} attempts: {e}")
 
    
@@ -267,7 +270,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
                 time.sleep(1)
             else:
                 print(f"❌ Failed to set pagination after {MAX_PAGINATION_RETRIES} attempts")
-                show_loader_blocking(driver, "❌ We're having trouble loading the page. Please try again in a moment.")
+                show_loader_blocking(driver, "❌ The page is taking longer than usual to load. <br> Please try again in a moment.")
                 time.sleep(3)
                 hide_loader(driver)
                 try:
@@ -281,6 +284,10 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
     total_matched_rows = 0
     page_counter = 1
     checked_total_amount=0
+    show_loader_blocking(
+        driver,
+        "⏳ Matching ICEGATE data.<br>Please do not click or close this window."
+    )
 
     while True:
         try:
@@ -442,6 +449,7 @@ def process_scheme_data(driver, wait, sb_data, scheme_name,api_client,status_cal
             break
 
     print(f"\n✅ Total matched rows for {scheme_name}: {total_matched_rows}")
+    hide_loader(driver)
 
     if total_matched_rows == 0:
         for sb in sb_data.get("sb_no", []):
@@ -909,14 +917,15 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
     MAX_RETRIES = 3
     success = False
     loader_shown = False
-    
+    show_loader_blocking(driver,"Loading the Dashboard.Please wait")
+    loader_shown =True
     for attempt in range(1, MAX_RETRIES + 1):
         print(f"--- Attempt {attempt} of {MAX_RETRIES} ---")
 
         try:
             if attempt > 1:
                 if not loader_shown:
-                    show_loader_blocking(driver, "⏳ Network seems slow. Refreshing page and retrying…")
+                    show_loader_blocking(driver, "⏳ Network seems slow.<br> Refreshing page and retrying…")
                     loader_shown = True
             # Step 1: Wait for and click the Ledger Card
             print("Waiting for Ledger Card...")
@@ -966,7 +975,7 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
                 print(f"❌ Maximum retries ({MAX_RETRIES}) reached. Operation failed.")
                 raise ElementNotFoundException(
                     section="Credit Ledger / Scheme Count",
-                    user_message="We're having trouble loading the page. Please try again in a moment.",
+                    user_message="The page is taking longer than usual to load.<br> Please try again in a moment.",
                     technical_details=f"Failed to click Credit Ledger/schemeCount after {MAX_RETRIES} attempts: {e}"
                 )
 
@@ -1014,13 +1023,13 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
                 if scheme_loader_shown:
                     hide_loader(driver)
                 
-                show_loader_blocking(driver, "❌ We're having trouble loading the page. Please try again in a moment.")
+                show_loader_blocking(driver, "❌ The page is taking longer than usual to load. <br> Please try again in a moment.")
                 time.sleep(3)
                 hide_loader(driver)
                 
                 raise PageLoadException(
                     section="Scheme List",
-                    user_message="We're having trouble loading the page. Please try again in a moment.",
+                    user_message="The page is taking longer than usual to load. <br>Please try again in a moment.",
                     technical_details=f"Could not load scheme list after {MAX_SCHEME_LOAD_RETRIES} attempts: {e}"
                 )
 
@@ -1097,7 +1106,7 @@ def handle_scrip_generation(driver, wait, session_data, api_client, status_callb
                     if btn_loader_shown:
                         hide_loader(driver)
                     
-                    show_loader_blocking(driver, "The page is taking longer than usual to load. Please try again later.")
+                    show_loader_blocking(driver, "The page is taking longer than usual to load.<br> Please try again later.")
                     print(f"❌ All retries failed for View Complete Details button for {scheme_name}.")
                     break
 
@@ -1193,11 +1202,13 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
     
     MAX_RETRIES = 2
     loader_shown = False
+    show_loader_blocking(driver,"Loading scrip Details Tab...")
+    loader_shown=True
     for attempt in range(1, MAX_RETRIES + 1):
         try:
 
             if attempt > 1 and not loader_shown:
-                show_loader_blocking(driver, "⏳ Network seems slow. Retrying the page, Please wait…")
+                show_loader_blocking(driver, "⏳ Network seems slow.<br> Retrying the page, Please wait…")
                 loader_shown = True
             # Wait for tab to be present
             scrip_details_tab = wait.until(
@@ -1261,7 +1272,7 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
         except Exception as e:
             print(f"❌ Failed to locate 'Scrip Details' tab on attempt{attempt}: Error: {e}")
             if attempt == MAX_RETRIES:
-                show_loader_blocking(driver, "The page is taking longer than usual to load..Please try again later")
+                show_loader_blocking(driver, "The page is taking longer than usual to load.<br> Please try again later")
                 time.sleep(0.1)  # give user time to see message
                 hide_loader(driver)
                 raise ElementNotFoundException(
@@ -1484,7 +1495,7 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
                     hide_loader(driver)
                     show_loader_blocking(
                             driver,
-                            "⚠️ Failed to submit scrip details.\nPlease try again."
+                            "⚠️ Failed to submit scrip details.<br>Please try again."
                     )
                     time.sleep(2)
                     hide_loader(driver)
@@ -1499,7 +1510,7 @@ def fetch_and_submit_scrip_details(driver, wait, api_total_amount, expected_sb_l
                     hide_loader(driver)
                     show_loader_blocking(
                         driver,
-                        "❌ Failed to submit scrip details.\nServer returned an error."
+                        "❌ Failed to submit scrip details."
                     )
                     time.sleep(2)
                     hide_loader(driver)
@@ -1818,50 +1829,61 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         # ✅ FIX: Use 'normal' strategy instead of 'eager'
         chrome_opts.page_load_strategy = 'normal'
         
+        # Disable image loading for faster performance
+        prefs = {
+            "profile.managed_default_content_settings.images": 2,
+            "profile.default_content_setting_values.images": 2
+        }
+        chrome_opts.add_experimental_option("prefs", prefs)
+        
         # Suppress console logs
         chrome_opts.add_experimental_option('excludeSwitches', ['enable-logging'])
         
         print(f"🔧 Chrome profile directory: {user_data_dir}")
+        # try:
+        #     service = Service(ChromeDriverManager().install())
+        #     driver = webdriver.Chrome(service=service, options=chrome_opts)
+        #     # ✅ INITIALIZE CONFIRMATION FLAG (VERY IMPORTANT)
+        #     driver.execute_script("window.__USER_CONFIRMED_SCRIP__ = false;")
+        #     # driver.set_network_conditions(
+        #     #     offline=False,
+        #     #     latency=2000,                # 800 ms delay
+        #     #     download_throughput=20 * 1024,   # 50 KB/s
+        #     #     upload_throughput=10 * 1024      # 20 KB/s
+        #     # )
+        #     print("✅ Chrome driver initialized via webdriver_manager")
+        # except Exception as e1:
+        #     print(f"⚠️ webdriver_manager failed: {e1}, trying direct initialization...")
+        #     try:
+        #         driver = webdriver.Chrome(options=chrome_opts)
+        #         # ✅ INITIALIZE CONFIRMATION FLAG
+        #         driver.execute_script("window.__USER_CONFIRMED_SCRIP__ = false;")
+        #         # driver.set_network_conditions(
+        #         #     offline=False,
+        #         #     latency=2000,                # 800 ms delay
+        #         #     download_throughput=10 * 1024,   # 50 KB/s
+        #         #     upload_throughput=20 * 1024      # 20 KB/s
+        #         # )
+        #         print("✅ Chrome driver initialized directly")
+        #     except Exception as e2:
+        #         print(f"❌ Direct initialization also failed: {e2}")
+        #     except Exception as e_general:
+        #     # Catch-all for any unexpected errors
+        #         print(f"❌ Unexpected error during driver initialization: {e_general}")
+
+
         try:
-            service = Service(ChromeDriverManager().install())
-            driver = webdriver.Chrome(service=service, options=chrome_opts)
-            # ✅ INITIALIZE CONFIRMATION FLAG (VERY IMPORTANT)
-            driver.execute_script("window.__USER_CONFIRMED_SCRIP__ = false;")
-            # driver.set_network_conditions(
-            #     offline=False,
-            #     latency=2000,                # 800 ms delay
-            #     download_throughput=20 * 1024,   # 50 KB/s
-            #     upload_throughput=10 * 1024      # 20 KB/s
-            # )
-            print("✅ Chrome driver initialized via webdriver_manager")
-        except Exception as e1:
-            print(f"⚠️ webdriver_manager failed: {e1}, trying direct initialization...")
-            try:
-                driver = webdriver.Chrome(options=chrome_opts)
-                # ✅ INITIALIZE CONFIRMATION FLAG
-                driver.execute_script("window.__USER_CONFIRMED_SCRIP__ = false;")
-                # driver.set_network_conditions(
-                #     offline=False,
-                #     latency=2000,                # 800 ms delay
-                #     download_throughput=10 * 1024,   # 50 KB/s
-                #     upload_throughput=20 * 1024      # 20 KB/s
-                # )
-                print("✅ Chrome driver initialized directly")
-            except Exception as e2:
-                print(f"❌ Direct initialization also failed: {e2}")
-                # raise Exception(f"Failed to initialize Chrome driver: {e2}")
-                # raise APIException(
-                #     section="WebDriver Initialization",
-                #     user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
-                #     technical_details=f"webdriver_manager error: {e1}\nDirect initialization error: {e2}")
-            except Exception as e_general:
-            # Catch-all for any unexpected errors
-                print(f"❌ Unexpected error during driver initialization: {e_general}")
-                # raise APIException(
-                #     section="WebDriver Initialization",
-                #     user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
-                #     technical_details=str(e_general)
-                # )
+            print("🔄 Initializing Chrome browser...")
+            driver = webdriver.Chrome(options=chrome_opts)
+            print("✅ Chrome browser initialized successfully")
+        except Exception as e:
+            print(f"❌ Failed to initialize Chrome browser: {e}")
+            print("💡 Tip: ChromeDriver should be installed automatically on app startup")
+            raise APIException(
+                section="WebDriver Initialization",
+                user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
+                technical_details=f"Chrome initialization error: {str(e)}"
+            )     
         # driver.implicitly_wait(10)
         driver.maximize_window()    
         wait = WebDriverWait(driver, 60)
@@ -1871,11 +1893,13 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         MAX_NAV_RETRIES = 3
         page_loaded = False
         loader_shown =False
+        show_loader_blocking(driver, "⏳ Establishing connection with the ICEGATE portal…")
+        loader_shown = True
         for attempt in range(MAX_NAV_RETRIES):
             try:
                 
                 if attempt == 0 and not loader_shown:
-                    show_loader_blocking(driver, "⏳ Loading page, please wait...")
+                    show_loader_blocking(driver, "⏳ Loading ICEGATE page, please wait...")
                     loader_shown = True
                 print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
                 driver.get(govt_website_url)
@@ -1892,16 +1916,16 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
                 print(f"⚠️ Navigation error on attempt {attempt + 1}: {nav_error}")
                 if attempt < MAX_NAV_RETRIES - 1:
                     if not loader_shown and attempt==0:
-                        show_loader_blocking(driver,"Network seems slow, Retrying...")
+                        show_loader_blocking(driver,"Network seems slow.<br> Retrying...Please wait.")
                         loader_shown= True
                     else:
-                        show_loader_blocking(driver, f"⏳ The page is taking too long to respond.Retrying.. please wait...")
+                        show_loader_blocking(driver, f"⏳ The icegate page is taking too long to respond.<br> Retrying.. please wait...")
                     print(f"🔄 Retrying in 3 seconds...")
                     time.sleep(3)
                 else:
                     if loader_shown:
                         hide_loader(driver)
-                        show_loader_blocking(driver,"Network seems slow, Please try again later")
+                        show_loader_blocking(driver,"Network seems slow. Please try again later")
                         print("❌ Failed to load page after all retries")
 
         if not page_loaded:
@@ -1949,6 +1973,12 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         login_successful =False
         icegate_element = None
         loader_shown= False
+        show_loader_blocking(
+            driver,
+            "⏳ Loading ICEGATE login page…Please wait."
+        )
+        loader_shown = True
+
         for attempt in range(MAX_LOGIN_RETRIES):
             print(f"🔄 Login attempt {attempt + 1}/{MAX_LOGIN_RETRIES}")
             try:
@@ -1967,7 +1997,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
                 
                 if attempt < MAX_LOGIN_RETRIES - 1:
                     if not loader_shown and attempt == 0:
-                        show_loader_blocking(driver, "⏳ Login form not found, retrying...Please wait")
+                        show_loader_blocking(driver, "⏳ ICEGATE login form not found.<br> Retrying...Please wait.")
                         loader_shown = True
                 else:
                 # Update loader message for subsequent retries
@@ -1987,7 +2017,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             except:
                 pass
             else:
-                    show_loader_blocking(driver, "❌ Login failed after multiple attempts. Please try again later.")
+                    show_loader_blocking(driver, "❌ ICEGATE login failed after multiple attempts.<br> Please try again later.")
                     print("❌ Login form not found after all retries.")
                     time.sleep(0.5)  # keep loader visible for a few seconds
                     hide_loader(driver)
@@ -2027,10 +2057,10 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             time.sleep(2)
         if not login_successful:
             raise Exception("login failed")
-        show_loader_blocking(driver, "⏳ Matching icegate data... Please do not click or close this window.")
+        # show_loader_blocking(driver, "⏳ Matching ICEGATE data.<br> Please do not click or close this window.")
         time.sleep(1)  # small pause to ensure JS executes properly
 
-        show_loader_safe(driver, "⏳ scrip generation started... Please do not click or close this window.")
+        show_loader_safe(driver, "⏳ Scrip generation started.<br> Please do not click or close this window.")
         try:
             matched_count,sb_data = handle_scrip_generation(driver, wait, session_data, api_client, status_callback)
         except UserCancelledAutomationException:
@@ -2074,7 +2104,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         if user_confirmed:
             # ENSURE we are still inside Scheme Details window
 
-            show_loader_safe(driver, "⏳ Fetching Scrip Details...")
+            show_loader_safe(driver, "⏳ Fetching Scrip Details From 'Scrip Details' Tab...")
             
             result = fetch_and_submit_scrip_details(
                 driver=driver,
@@ -2106,7 +2136,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
             #     test_date=today_date
             # )
         else:
-            show_loader_safe(driver, "⚠️ Process cancelled by user. No further actions will be executed.")
+            show_loader_safe(driver, "⚠️ Process cancelled by user.<br> No further actions will be executed.")
             time.sleep(2)
             return
 

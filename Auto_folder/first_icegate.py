@@ -867,7 +867,7 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         # ============================================================
         print("⚙️ Initializing Chrome browser...")
         chrome_opts = Options()
-
+        chrome_opts.add_argument("--incognito")
         import tempfile
         import os
         user_data_dir = os.path.join(
@@ -906,63 +906,56 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         # Use eager page load strategy for faster initialization
         chrome_opts.page_load_strategy = 'normal'
 
-        # Additional preferences for speed
-        # prefs = {
-        #     "profile.default_content_setting_values": {
-        #         "images": 2,  # Disable images for faster loading
-        #         "plugins": 2,
-        #         "popups": 2,
-        #         "geolocation": 2,
-        #         "notifications": 2,
-        #         "auto_select_certificate": 2,
-        #         "fullscreen": 2,
-        #         "mouselock": 2,
-        #         "mixed_script": 2,
-        #         "media_stream": 2,
-        #         "media_stream_mic": 2,
-        #         "media_stream_camera": 2,
-        #         "protocol_handlers": 2,
-        #         "ppapi_broker": 2,
-        #         "automatic_downloads": 2,
-        #         "midi_sysex": 2,
-        #         "push_messaging": 2,
-        #         "ssl_cert_decisions": 2,
-        #         "metro_switch_to_desktop": 2,
-        #         "protected_media_identifier": 2,
-        #         "app_banner": 2,
-        #         "site_engagement": 2,
-        #         "durable_storage": 2
-        #     }
-        # }
+        # Disable image loading for faster performance
+        prefs = {
+            "profile.managed_default_content_settings.images": 2,
+            "profile.default_content_setting_values.images": 2
+        }
+        chrome_opts.add_experimental_option("prefs", prefs)
+
+       
         chrome_opts.add_experimental_option('excludeSwitches', ['enable-logging'])
         
         # ============================================================
         # 4. INITIALIZE CHROME DRIVER (OPTIMIZED)
         # ============================================================
-        try:
-            print("🚀 Starting Chrome browser (optimized for speed)...")
-            service = Service(ChromeDriverManager().install())
-            driver = webdriver.Chrome(service=service, options=chrome_opts)
-            print("✅ Chrome browser started successfully")
-        except Exception as e1:
-            print(f"⚠️ webdriver_manager failed: {e1}")
-            print("🔄 Trying direct Chrome initialization...")
+        # try:
+        #     print("🚀 Starting Chrome browser (optimized for speed)...")
+        #     service = Service(ChromeDriverManager().install())
+        #     driver = webdriver.Chrome(service=service, options=chrome_opts)
+        #     print("✅ Chrome browser started successfully")
+        # except Exception as e1:
+        #     print(f"⚠️ webdriver_manager failed: {e1}")
+        #     print("🔄 Trying direct Chrome initialization...")
 
-            try:
-                driver = webdriver.Chrome(options=chrome_opts)
-                print("✅ Chrome browser started successfully (direct mode)")
-            except Exception as e2:
-                print(f"❌ Direct initialization failed: {e2}")
-                raise APIException(
-                    section="WebDriver Initialization",
-                    user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
-                    technical_details=f"webdriver_manager error: {e1}\nDirect initialization error: {e2}")
-        except Exception as e_general:
-            print(f"❌ Unexpected error during driver initialization: {e_general}")
+        #     try:
+        #         driver = webdriver.Chrome(options=chrome_opts)
+        #         print("✅ Chrome browser started successfully (direct mode)")
+        #     except Exception as e2:
+        #         print(f"❌ Direct initialization failed: {e2}")
+        #         raise APIException(
+        #             section="WebDriver Initialization",
+        #             user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
+        #             technical_details=f"webdriver_manager error: {e1}\nDirect initialization error: {e2}")
+        # except Exception as e_general:
+        #     print(f"❌ Unexpected error during driver initialization: {e_general}")
+        #     raise APIException(
+        #         section="WebDriver Initialization",
+        #         user_message="An unexpected error occurred while starting the browser. Please try again.",
+        #         technical_details=str(e_general)
+        #     )
+
+        try:
+            print("🔄 Initializing Chrome browser...")
+            driver = webdriver.Chrome(options=chrome_opts)
+            print("✅ Chrome browser initialized successfully")
+        except Exception as e:
+            print(f"❌ Failed to initialize Chrome browser: {e}")
+            print("💡 Tip: ChromeDriver should be installed automatically on app startup")
             raise APIException(
                 section="WebDriver Initialization",
-                user_message="An unexpected error occurred while starting the browser. Please try again.",
-                technical_details=str(e_general)
+                user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
+                technical_details=f"Chrome initialization error: {str(e)}"
             )
 
         
@@ -977,7 +970,7 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         MAX_NAV_RETRIES = 3
         page_loaded = False
         loader_shown= False
-        
+        show_loader_blocking(driver, "⏳ Establishing connection with the ICEGATE portal…")
         for attempt in range(MAX_NAV_RETRIES):
             try:
                 print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")

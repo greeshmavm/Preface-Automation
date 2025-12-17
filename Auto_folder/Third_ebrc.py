@@ -769,6 +769,14 @@ def main(data=None,api_client=None,ui_callback=None):
         
         # ✅ FIX: Use 'normal' strategy instead of 'eager'
         chrome_opts.page_load_strategy = 'normal'
+        # Disable image loading for faster performance
+        # prefs = {
+        #     "profile.managed_default_content_settings.images": 2,
+        #     "profile.default_content_setting_values.images": 2
+        # }
+        # chrome_opts.add_experimental_option("prefs", prefs)
+
+
         
         # Suppress console logs
         chrome_opts.add_experimental_option('excludeSwitches', ['enable-logging'])
@@ -779,42 +787,58 @@ def main(data=None,api_client=None,ui_callback=None):
         # ============================================================
         # 4. INITIALIZE CHROME DRIVER
         # ============================================================
+        # try:
+        #     service = Service(ChromeDriverManager().install())
+        #     driver = webdriver.Chrome(service=service, options=chrome_opts)
+        #     # driver.set_network_conditions(
+        #     #     offline=False,
+        #     #     latency=800,                # 800 ms delay
+        #     #     download_throughput=20 * 1024,   # 50 KB/s
+        #     #     upload_throughput=10 * 1024      # 20 KB/s
+        #     # )
+        #     print("✅ Chrome driver initialized via webdriver_manager")
+        # except Exception as e:
+        #     print(f"⚠️ webdriver_manager failed: {e}, trying direct initialization...")
+        #     try:
+        #         driver = webdriver.Chrome(options=chrome_opts)
+        #         # driver.set_network_conditions(
+        #         #     offline=False,
+        #         #     latency=800,                # 800 ms delay
+        #         #     download_throughput=50 * 1024,   # 50 KB/s
+        #         #     upload_throughput=20 * 1024      # 20 KB/s
+        #         # )
+        #         print("✅ Chrome driver initialized directly")
+        #     except Exception as e2:
+        #         print(f"❌ Direct initialization also failed: {e2}")
+        #         raise Exception(f"Failed to initialize Chrome driver: {e2}")
+        
         try:
-            service = Service(ChromeDriverManager().install())
-            driver = webdriver.Chrome(service=service, options=chrome_opts)
-            # driver.set_network_conditions(
-            #     offline=False,
-            #     latency=800,                # 800 ms delay
-            #     download_throughput=20 * 1024,   # 50 KB/s
-            #     upload_throughput=10 * 1024      # 20 KB/s
-            # )
-            print("✅ Chrome driver initialized via webdriver_manager")
+            print("🔄 Initializing Chrome browser...")
+            driver = webdriver.Chrome(options=chrome_opts)
+            print("✅ Chrome browser initialized successfully")
         except Exception as e:
-            print(f"⚠️ webdriver_manager failed: {e}, trying direct initialization...")
-            try:
-                driver = webdriver.Chrome(options=chrome_opts)
-                # driver.set_network_conditions(
-                #     offline=False,
-                #     latency=800,                # 800 ms delay
-                #     download_throughput=50 * 1024,   # 50 KB/s
-                #     upload_throughput=20 * 1024      # 20 KB/s
-                # )
-                print("✅ Chrome driver initialized directly")
-            except Exception as e2:
-                print(f"❌ Direct initialization also failed: {e2}")
-                raise Exception(f"Failed to initialize Chrome driver: {e2}")
+            print(f"❌ Failed to initialize Chrome browser: {e}")
+            print("💡 Tip: ChromeDriver should be installed automatically on app startup")
+            raise NetworkException(
+                section="WebDriver Initialization",
+                user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
+                technical_details=f"Chrome initialization error: {str(e)}"
+            )
+
         # driver.implicitly_wait(10)
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)
         MAX_NAV_RETRIES = 3
         page_loaded = False
         loader_shown=False
+        show_loader_nonblocking(driver, "⏳ Establishing connection with the DGFT portal…" )
+        loader_shown=True
         for attempt in range(MAX_NAV_RETRIES):
             try:
                 print(f"📍 Navigation attempt {attempt + 1}/{MAX_NAV_RETRIES}")
                 driver.get(govt_website_url)
                 if attempt == 0:
-                    show_loader_nonblocking(driver, "⏳ Loading page, please wait...")
+                    show_loader_nonblocking(driver, "⏳ Loading DGFT page, please wait...")
                     loader_shown = True
                 # Simple wait for page load
                 print("⏳ Waiting for page to load (10 seconds)...")
