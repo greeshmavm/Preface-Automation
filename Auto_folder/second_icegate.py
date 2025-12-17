@@ -2053,7 +2053,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         hide_loader(driver)
         # ============ ONLY RUN SCRIP DETAILS FETCHING IF USER CLICKED CONFIRM BUTTON==============
         if user_confirmed:
-            show_loader_safe(driver, "⏳ Fetching Scrip Details...")
+            show_loader_safe(driver, "⏳ Fetching Scrip Details From 'Scrip Details' Tab...")
         # =========================
         # Testing purpose added hardcoded manual sb list
         # =======================
