@@ -66,7 +66,7 @@ def wait_for_schemes_page(driver, wait):
     try:
         container = wait.until(EC.visibility_of_element_located((By.XPATH, SCHEME_LIST_XPATH)))
         try:
-            WebDriverWait(driver, 3).until(
+            WebDriverWait(driver, 2).until(
                 EC.presence_of_element_located((By.XPATH, "//div[@class='row scheme-list']//div[contains(@class, 'scheme')]"))
             )
         except TimeoutException:
@@ -75,8 +75,6 @@ def wait_for_schemes_page(driver, wait):
                 user_message="Website page is not fully loaded. Please try again.",
                 technical_details="Timeout waiting for element)"
             )
-
-            pass
         
         print("✅ Scheme list page is stable.")
         return container
@@ -198,17 +196,17 @@ def extract_scrip_data(driver, wait):
         
         # Click dropdown using JS (more reliable)
         driver.execute_script("arguments[0].click();", dropdown)
-        time.sleep(0.5)
+        time.sleep(0.3)
 
-        option_100 = WebDriverWait(driver, 15).until(
+        option_100 = WebDriverWait(driver, 10).until(
             EC.element_to_be_clickable((By.XPATH, "//mat-option//span[normalize-space()='100']"))
         )
         driver.execute_script("arguments[0].click();", option_100)
         try:
-            WebDriverWait(driver, 5).until(EC.staleness_of(driver.find_element(By.TAG_NAME, "table")))
-            WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.TAG_NAME, "table")))
+            WebDriverWait(driver, 3).until(EC.staleness_of(driver.find_element(By.TAG_NAME, "table")))
+            WebDriverWait(driver, 3).until(EC.presence_of_element_located((By.TAG_NAME, "table")))
         except:
-                time.sleep(1)
+                time.sleep(0.5)
                 # raise ElementNotFoundException(
                 #     section="Scrip_Gen table",
                 #     user_message="The page couldn’t load fully. Please try again..",
@@ -238,12 +236,14 @@ def extract_scrip_data(driver, wait):
     #     technical_details="Timeout waiting for element #dataTable after 30 seconds"
     # )
 
-    show_loader_blocking(driver, "⏳ Data Fetching... Please do not click or close this window." )
+    show_loader_blocking(driver, "⏳ Starting data extraction... Please do not click or close this window." )
     page_counter = 1
+    total_extracted = 0
     NEXT_BUTTON_XPATH = "//button[contains(@class,'mat-paginator-navigation-next')]"
 
     while True:
-        print(f"  [Page {page_counter}] Checking records...")
+        print(f"  [Page {page_counter}] Fetching records from page {page_counter}...")
+        show_loader_blocking(driver, f"⏳ Extracting data from page {page_counter}... Total records: {total_extracted}")
         # =====================================================
         # ADD RETRY LOGIC FOR FETCHING ROWS
         # =====================================================
@@ -364,7 +364,8 @@ def extract_scrip_data(driver, wait):
                     "scroll_type": scroll_type,
                     "amount": amount
                 })
-                print(f"🧾 Extracted SB: {sb_no} | Date: {sb_date} | Amount: {amount}")
+                total_extracted += 1
+                print(f"🧾 Extracted record #{total_extracted}: SB {sb_no} | Date: {sb_date} | Amount: {amount}")
 
                 
             except Exception as e:
@@ -382,25 +383,39 @@ def extract_scrip_data(driver, wait):
             next_button = wait.until(EC.presence_of_element_located((By.XPATH, NEXT_BUTTON_XPATH)))
 
             if next_button.is_enabled():
+                print(f"📄 Completed page {page_counter}. Moving to page {page_counter + 1}...")
+                show_loader_blocking(driver, f"⏳ Loading page {page_counter + 1}... Total records: {total_extracted}")
                 driver.execute_script("arguments[0].click();", next_button)
                 page_counter += 1
-                time.sleep(1)  # Brief delay for page transition
                 try:
-                    WebDriverWait(driver, 5).until(EC.staleness_of(table))
-                    WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.TAG_NAME, "table")))
+                    WebDriverWait(driver, 3).until(EC.staleness_of(table))
+                    WebDriverWait(driver, 3).until(EC.presence_of_element_located((By.TAG_NAME, "table")))
                 except:
-                    time.sleep(1)
+                    time.sleep(0.3)
             else:
+                print(f"✅ Reached end of data. Total pages processed: {page_counter}")
                 break
         except Exception:
+            print(f"✅ No more pages available. Total pages processed: {page_counter}")
             break
 
     seen_sb = set()
     unique_data = []
+    duplicate_count = 0
     for item in all_extracted_data:
         if item.get('sb_no') and item['sb_no'] not in seen_sb:
             seen_sb.add(item['sb_no'])
             unique_data.append(item)
+        else:
+            duplicate_count += 1
+
+    print(f"📊 Extraction Summary: {len(unique_data)} unique records extracted")
+    if duplicate_count > 0:
+        print(f"   (Removed {duplicate_count} duplicate records)")
+
+    hide_loader(driver)
+    show_loader_blocking(driver, f"✅ Extracted {len(unique_data)} records from scheme '{type_value}'")
+    time.sleep(1)
     hide_loader(driver)
     return unique_data, type_value
 
@@ -415,22 +430,28 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
     all_schemes_data = []
     total_records_extracted = 0
     hide_loader(driver)
-    # show_loader_blocking(driver, "⏳ Fetching  data... Please do not click or close this window.")
+    show_loader_blocking(driver, "⏳ Preparing dashboard... Please wait")
 
     OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
     try:
         overlay_elements = driver.find_elements(By.XPATH, OVERLAY_XPATH)
         if overlay_elements and overlay_elements[0].is_displayed():
             print("⏳ Waiting for dashboard overlay to disappear...")
+            show_loader_blocking(driver, "⏳ Dashboard is loading... Please wait")
             WebDriverWait(driver, 10).until(EC.invisibility_of_element_located((By.XPATH, OVERLAY_XPATH)))
             print("✅ Dashboard ready")
         else:
             print("✅ Dashboard ready (no overlay)")
+        hide_loader(driver)
     except Exception as e:
-        print(f"⚠️ Dashboard overlay check failed: {e}, continuing...")
+        print(f"❌ Dashboard overlay check failed: {e}")
+        hide_loader(driver)
+        show_loader_blocking(driver, "❌ Dashboard failed to load. Please try again.")
+        time.sleep(1)
+        hide_loader(driver)
         raise PageLoadException(
             section="Dashboard",
-            user_message="The page couldn’t load fully. Please try again.",
+            user_message="The page couldn't load fully. Please try again.",
             technical_details="The Dashboard page is not fully loaded"
         )
 
@@ -503,11 +524,12 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         print("Test failed to complete the required actions after all retries.")
 
 
-    time.sleep(0.5)  
+    time.sleep(0.3)
     if len(driver.window_handles) > 1:
-        WebDriverWait(driver, 5).until(lambda d: len(d.window_handles) > 1)
+        WebDriverWait(driver, 3).until(lambda d: len(d.window_handles) > 1)
 
     if len(driver.window_handles) > 1:
+        print("🔄 Switching to new window/tab...")
         driver.switch_to.window(driver.window_handles[-1])
 
     try:
@@ -531,6 +553,7 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
         print(f"\n{'='*60}")
         print(f"  PROCESSING SCHEME {scheme_index} of {num_schemes}")
         print(f"{'='*60}")
+        show_loader_blocking(driver, f"⏳ Processing scheme {scheme_index} of {num_schemes}... Total records so far: {total_records_extracted}")
 
         # A. Click View Complete Details button
         BUTTON_XPATH = f"//div[@class='row scheme-list']/div[{scheme_index}]//button[normalize-space()='View Complete Details']"
@@ -576,27 +599,28 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
                     driver.refresh()
                 else:
                      # 🔴 Final failure loader
-                    print("Max retries reached..",scheme_index)
+                    print(f"❌ Max retries reached for scheme {scheme_index}")
                     hide_loader(driver)
                     show_loader_blocking(
                         driver,
-                        "❌ Unable to load the page. Please try again later."
+                        f"❌ Unable to load scheme {scheme_index}. {'Stopping process...' if scheme_index==1 else 'Skipping to next scheme...'}"
                     )
-                    
-                        
+                    time.sleep(1.5)
+                    hide_loader(driver)
+
                     if scheme_index==1:
                         Failure=True
                     else:
-                        skip_scheme =True   
+                        skip_scheme =True
                     break
         if Failure:
-                print("Stopping entire process because first scheme failed.")
+                print("❌ Stopping entire process because first scheme failed.")
                 raise  PageLoadException(
                     section="Back to scheme list page",
-                    user_message="The page couldn’t load fully. Please try again.",
+                    user_message="The page couldn't load fully. Please try again.",
                     technical_details=f"Failed navigation to scheme list for scheme 1: {e}")
         if skip_scheme:
-            print(" Moving to next scheme…")
+            print(f"⚠️ Skipping scheme {scheme_index}, moving to next scheme...")
             continue
 
             
@@ -651,18 +675,22 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
             print(f"✅ Extracted {len(extracted_data)} records for scheme: {scheme_type}")
             all_schemes_data.extend(extracted_data)
             total_records_extracted += len(extracted_data)
-        
+            show_loader_blocking(driver, f"✅ Scheme {scheme_index} complete! Total records: {total_records_extracted}")
+            time.sleep(0.5)
+
         # Case 4: No data but also no specific error
         else:
             print(f"⚠️ No records found for scheme: {scheme_type}")
+
         try:
             print("\n🔙 Navigating back to scheme list...")
-            
+            show_loader_blocking(driver, "⏳ Returning to scheme list...")
+
             # Step 1: Back from Scrip Gen Table to Scheme Details Overview
-            print("   → Step 1: Back to Scheme Detail Overview...")
+            print("   → Step 1: Navigating back to scheme overview...")
             driver.back()
-            time.sleep(2)
-            
+            time.sleep(0.5)
+
             try:
                 wait.until(EC.presence_of_element_located((By.XPATH, SCHEME_DETAILS_TITLE_XPATH)))
                 print("   ✅ Returned to Scheme Detail Overview")
@@ -670,23 +698,33 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
                 print("   ⚠️ Could not confirm Scheme Detail Overview page, continuing...")
                 raise PageLoadException(
                         section="Overview tab",
-                        user_message="The page couldn’t load fully. Please try again.",
+                        user_message="The page couldn't load fully. Please try again.",
                         technical_details=f"Failed:Navigation to overview tab: {e}"
                     )
             # Step 2: Back from Scheme Details Overview to Scheme List
+            print("   → Step 2: Navigating back to scheme list...")
             driver.back()
-            time.sleep(2)
+            time.sleep(0.5)
 
             wait_for_schemes_page(driver, wait)
-            print("   ✅ Scheme list ready for next iteration\n")
+            print("   ✅ Back to scheme list - ready for next scheme\n")
+            hide_loader(driver)
 
         except Exception as e:
-            print(f"\n🚨 CRITICAL NAVIGATION ERROR: {e}")
+            print(f"\n❌ CRITICAL NAVIGATION ERROR: {e}")
+            hide_loader(driver)
+            show_loader_blocking(driver, f"❌ Navigation error: {str(e)[:50]}...")
+            time.sleep(1)
+            hide_loader(driver)
             break
 
-    print(f"  PROCESSING COMPLETE - SUMMARY")
+    print(f"\n{'='*60}")
+    print(f"  ✅ ALL SCHEMES PROCESSED - SUMMARY")
     print(f"  Total Records Extracted: {total_records_extracted}")
+    print(f"  Total Schemes Processed: {num_schemes}")
     print("="*60)
+    show_loader_blocking(driver, f"✅ Extraction complete! Total: {total_records_extracted} records from {num_schemes} schemes")
+    time.sleep(1)
 
     if not all_schemes_data:
         print("\n⚠️ No data collected across all schemes.")
@@ -706,7 +744,9 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
     print("-" * 60)
 
     try:
-        # response = requests.post(API_SUBMIT_DATA, json=payload, timeout=30)
+        print(f"\n📤 Submitting {len(all_schemes_data)} records to server...")
+        show_loader_blocking(driver, f"⏳ Submitting {len(all_schemes_data)} records to server...")
+
         response = api_client.post(
             API_SUBMIT_DATA,
             json=payload,
@@ -716,6 +756,9 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
 
         print("\n✅ API SUBMISSION SUCCESSFUL!")
         print(f"✅ Status Code: {response.status_code}")
+        hide_loader(driver)
+        show_loader_blocking(driver, f"✅ Successfully submitted {len(all_schemes_data)} records!")
+        time.sleep(1)
 
         try:
             response_json = response.json()
@@ -727,20 +770,27 @@ def handle_scrip_generation(driver, wait, session_data,api_client):
 
     except requests.exceptions.Timeout:
         print("\n❌ API Request Timeout (30 seconds)")
+        hide_loader(driver)
+        show_loader_blocking(driver, "❌ Server is taking too long to respond. Please try again later.")
+        time.sleep(2)
+        hide_loader(driver)
         raise APIException(
-        section="API Request",
-        user_message="The server is taking too long to respond. Please wait a moment and try again.",
-        technical_details="API request timeout after 30 seconds"
-    )
+            section="API Request",
+            user_message="The server is taking too long to respond. Please wait a moment and try again.",
+            technical_details="API request timeout after 30 seconds"
+        )
 
-        
     except requests.exceptions.RequestException as e:
         print(f"\n❌ API Submission Failed!")
         print(f"   Error: {e}")
+        hide_loader(driver)
+        show_loader_blocking(driver, f"❌ Failed to submit data: {str(e)[:50]}...")
+        time.sleep(2)
+        hide_loader(driver)
         raise APIException(
             section="API Request",
-            user_message="The server is taking too long to respond. Please wait a moment and try again..",
-            technical_details=f"API request timeout after 30 seconds{e}"
+            user_message="Failed to submit data to server. Please check your connection and try again.",
+            technical_details=f"API request error: {e}"
         )
 
     
@@ -813,88 +863,107 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         print(f"✅ Credentials loaded for user: {username}")
         
         # ============================================================
-        # 3. SETUP CHROME OPTIONS (FIXED)
+        # 3. SETUP CHROME OPTIONS (OPTIMIZED FOR SPEED)
         # ============================================================
+        print("⚙️ Initializing Chrome browser...")
         chrome_opts = Options()
-        
-        # ✅ FIX: Don't use incognito with user-data-dir (causes conflicts)
-        chrome_opts.add_argument("--incognito")  # REMOVED
-        
+
         import tempfile
         import os
         user_data_dir = os.path.join(
-            tempfile.gettempdir(), 
+            tempfile.gettempdir(),
             f"selenium_chrome_{session_data['session_id']}"
         )
-        
+
         # Create directory if it doesn't exist
         os.makedirs(user_data_dir, exist_ok=True)
-        
+
+        # Core performance arguments
         chrome_opts.add_argument(f"--user-data-dir={user_data_dir}")
         chrome_opts.add_argument("--no-sandbox")
         chrome_opts.add_argument("--disable-dev-shm-usage")
         chrome_opts.add_argument("--disable-gpu")
-        
-        # ✅ FIX: Suppress GCM errors
+
+        # Speed optimization arguments
         chrome_opts.add_argument("--disable-extensions")
         chrome_opts.add_argument("--disable-background-networking")
         chrome_opts.add_argument("--disable-sync")
         chrome_opts.add_argument("--disable-default-apps")
-        
+        chrome_opts.add_argument("--disable-translate")
+        chrome_opts.add_argument("--disable-popup-blocking")
+        chrome_opts.add_argument("--no-first-run")
+        chrome_opts.add_argument("--no-default-browser-check")
+        chrome_opts.add_argument("--disable-backing-store-limit")
+        chrome_opts.add_argument("--disable-background-timer-throttling")
+        chrome_opts.add_argument("--disable-renderer-backgrounding")
+        chrome_opts.add_argument("--disable-backgrounding-occluded-windows")
+
+        # Anti-detection
         chrome_opts.add_argument("--disable-blink-features=AutomationControlled")
         chrome_opts.add_experimental_option("excludeSwitches", ["enable-automation", "enable-logging"])
         chrome_opts.add_experimental_option('useAutomationExtension', False)
-        
-        # ✅ FIX: Use 'normal' strategy instead of 'eager'
-        chrome_opts.page_load_strategy = 'normal'
-        
-        # Suppress console logs
-        chrome_opts.add_experimental_option('excludeSwitches', ['enable-logging'])
-        
-        print(f"🔧 Chrome profile directory: {user_data_dir}")
+
+        # Use eager page load strategy for faster initialization
+        chrome_opts.page_load_strategy = 'eager'
+
+        # Additional preferences for speed
+        prefs = {
+            "profile.default_content_setting_values": {
+                "images": 2,  # Disable images for faster loading
+                "plugins": 2,
+                "popups": 2,
+                "geolocation": 2,
+                "notifications": 2,
+                "auto_select_certificate": 2,
+                "fullscreen": 2,
+                "mouselock": 2,
+                "mixed_script": 2,
+                "media_stream": 2,
+                "media_stream_mic": 2,
+                "media_stream_camera": 2,
+                "protocol_handlers": 2,
+                "ppapi_broker": 2,
+                "automatic_downloads": 2,
+                "midi_sysex": 2,
+                "push_messaging": 2,
+                "ssl_cert_decisions": 2,
+                "metro_switch_to_desktop": 2,
+                "protected_media_identifier": 2,
+                "app_banner": 2,
+                "site_engagement": 2,
+                "durable_storage": 2
+            }
+        }
+        chrome_opts.add_experimental_option("prefs", prefs)
         
         # ============================================================
-        # 4. INITIALIZE CHROME DRIVER
+        # 4. INITIALIZE CHROME DRIVER (OPTIMIZED)
         # ============================================================
         try:
+            print("🚀 Starting Chrome browser (optimized for speed)...")
             service = Service(ChromeDriverManager().install())
             driver = webdriver.Chrome(service=service, options=chrome_opts)
-            driver.set_network_conditions(
-                    offline=False,
-                    latency=1500,                # 800 ms delay
-                    download_throughput=20 * 1024,   # 50 KB/s
-                    upload_throughput=10 * 1024      # 20 KB/s
-                )
-            print("✅ Chrome driver initialized via webdriver_manager")
+            print("✅ Chrome browser started successfully")
         except Exception as e1:
-            print(f"⚠️ webdriver_manager initialization failed: {e}, trying direct initialization...")
-            
-            
+            print(f"⚠️ webdriver_manager failed: {e1}")
+            print("🔄 Trying direct Chrome initialization...")
+
             try:
                 driver = webdriver.Chrome(options=chrome_opts)
-                driver.set_network_conditions(
-                    offline=False,
-                    latency=1500,                # 800 ms delay
-                    download_throughput=20 * 1024,   # 50 KB/s
-                    upload_throughput=10 * 1024      # 20 KB/s
-                )
-                print("✅ Chrome driver initialized directly")
+                print("✅ Chrome browser started successfully (direct mode)")
             except Exception as e2:
-                print(f"❌ Direct initialization also failed: {e2}")
-                
+                print(f"❌ Direct initialization failed: {e2}")
                 raise APIException(
-            section="WebDriver Initialization",
-            user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
-            technical_details=f"webdriver_manager error: {e1}\nDirect initialization error: {e2}")
-        
+                    section="WebDriver Initialization",
+                    user_message="Failed to start the browser. Please ensure Chrome is installed and try again.",
+                    technical_details=f"webdriver_manager error: {e1}\nDirect initialization error: {e2}")
         except Exception as e_general:
-    # Catch-all for any unexpected errors
             print(f"❌ Unexpected error during driver initialization: {e_general}")
             raise APIException(
-                    section="WebDriver Initialization",
-                    user_message="An unexpected error occurred while starting the browser. Please try again.",
-                    technical_details=str(e_general)
-                )
+                section="WebDriver Initialization",
+                user_message="An unexpected error occurred while starting the browser. Please try again.",
+                technical_details=str(e_general)
+            )
 
         
         driver.maximize_window()
@@ -951,22 +1020,22 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                     except:
                         pass
                 if attempt < MAX_NAV_RETRIES - 1:
-                    print(f"🔄 Retrying in 3 seconds...")
-                    time.sleep(3)
+                    print(f"🔄 Retrying in 2 seconds...")
+                    time.sleep(2)
                 else:
                     print("❌ Failed to load page after all retries")
-                    show_loader_blocking("❌ The page failed to load fully. Please try again later.")
-                    time.sleep(0.5)
+                    show_loader_blocking(driver, "❌ The page failed to load fully. Please try again later.")
+                    time.sleep(1)
                     hide_loader(driver)
 
         if not page_loaded:
              raise PageLoadException(
                 section="Page Navigation",
-                user_message="We couldn’t load the page. This may be due to slow network or server issues. Please try again after some time.",
+                user_message="We couldn't load the page. This may be due to slow network or server issues. Please try again after some time.",
                 technical_details=f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts"
             )
         # Small delay to ensure page is interactive
-        time.sleep(2)
+        time.sleep(1)
         
         # ============================================================
         # 6. HANDLE PAGE OVERLAYS AND POPUPS
@@ -995,9 +1064,11 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
             popup_elements = driver.find_elements(By.ID, "ym-auto-pop-up-content")
             if popup_elements and popup_elements[0].is_displayed():
                 print("⏳ Popup detected, closing it...")
+                show_loader_blocking(driver, "⏳ Closing popup...")
                 driver.execute_script("arguments[0].remove();", popup_elements[0])
                 print("✅ Popup removed")
-                time.sleep(1)
+                hide_loader(driver)
+                time.sleep(0.3)
         except Exception as e:
             print(f"⚠️ Popup handling: {e}")
             raise APIException(
@@ -1056,8 +1127,8 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                         except:
                             pass
                     driver.refresh()
-                    time.sleep(3)
-                    
+                    time.sleep(2)
+
                     # Re-handle popup after refresh
                     try:
                         popup_elements = driver.find_elements(By.ID, "ym-auto-pop-up-content")
@@ -1097,41 +1168,47 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         try:
             login_box = driver.find_element(By.CSS_SELECTOR, "#login-box")
             driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", login_box)
-            time.sleep(1)
+            time.sleep(0.5)
         except Exception as e:
             print(f"⚠️ Scroll warning: {e}")
             raise ElementNotFoundException(
                 section="Login form",
-                user_message="The page couldn’t load fully. Please try again.",
+                user_message="The page couldn't load fully. Please try again.",
                 technical_details="failed to scroll into login form"
             )
         # Enter credentials
         print("🔐 Entering credentials...")
+        show_loader_blocking(driver, "🔐 Logging in...")
         icegate_element.clear()
         icegate_element.send_keys(username)
-        
+
         password_field = driver.find_element(By.ID, "password")
         password_field.clear()
         password_field.send_keys(password)
-        
+
         login_btn = driver.find_element(By.CSS_SELECTOR, ".btn.login")
         login_btn.click()
         print("✅ Login credentials submitted")
         
         # Wait for dashboard
-        time.sleep(3)
+        time.sleep(2)
+        show_loader_blocking(driver, "⏳ Loading dashboard...")
         try:
             WebDriverWait(driver, 30).until(
                 EC.visibility_of_element_located((By.XPATH, "//h5[normalize-space()='eScrip - Credit Ledger']"))
             )
             print("✅ Dashboard loaded successfully")
             login_successful = True
-            
-            # Show loader
-            show_loader_safe(driver, "⏳ Preparing ICEGATE session...")
-            
+            hide_loader(driver)
+            show_loader_safe(driver, "✅ Login successful! Preparing session...")
+            time.sleep(1)
+
         except TimeoutException:
             print("❌ Dashboard not loaded after login")
+            hide_loader(driver)
+            show_loader_blocking(driver, "❌ Login failed - Dashboard not loaded. Please check credentials.")
+            time.sleep(2)
+            hide_loader(driver)
             # Take screenshot for debugging
 
             try:
