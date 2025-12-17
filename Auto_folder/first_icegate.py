@@ -810,13 +810,13 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
     Main automation logic with improved error handling and Chrome setup.
     """
     driver = None
-    # def update_ui(message, level="info"):
-    #     """Safely update UI if callback is provided"""
-    #     if ui_callback:
-    #         try:
-    #             ui_callback(message, level)
-    #         except Exception as e:
-    #             print(f"⚠️ UI update failed: {e}")
+    def update_ui(message, level="info"):
+        """Safely update UI if callback is provided"""
+        if ui_callback:
+            try:
+                ui_callback(message, level)
+            except Exception as e:
+                print(f"⚠️ UI update failed: {e}")
     try:
         if data:
             print("✅ Received data from trigger:")
@@ -866,6 +866,7 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
         # 3. SETUP CHROME OPTIONS (OPTIMIZED FOR SPEED)
         # ============================================================
         print("⚙️ Initializing Chrome browser...")
+        update_ui("⚙️ Preparing browser settings...", "info")
         chrome_opts = Options()
         chrome_opts.add_argument("--incognito")
         import tempfile
@@ -947,8 +948,10 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
 
         try:
             print("🔄 Initializing Chrome browser...")
+            update_ui("🚀 Chrome is trying to open... Please wait", "warning") 
             driver = webdriver.Chrome(options=chrome_opts)
             print("✅ Chrome browser initialized successfully")
+            update_ui("✅ Chrome has opened successfully!", "success")
         except Exception as e:
             print(f"❌ Failed to initialize Chrome browser: {e}")
             print("💡 Tip: ChromeDriver should be installed automatically on app startup")
@@ -958,7 +961,7 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                 technical_details=f"Chrome initialization error: {str(e)}"
             )
 
-        
+        update_ui("🌐Loading ICEGATE website...", "warning")
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)
         
@@ -993,6 +996,7 @@ def main_automation_logic(data=None, api_client=None, ui_callback=None):
                 )
                 
                 print("✅ Page loaded successfully")
+                update_ui("✅ ICEGATE website loaded successfully!", "success") 
                 print(f"📍 Current URL: {driver.current_url}")
                 page_loaded = True
                 if loader_shown:

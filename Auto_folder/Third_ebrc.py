@@ -709,6 +709,13 @@ def submit_dgft_data(session_data, dgft_records_list, iec_number,api_client):
 def main(data=None,api_client=None,ui_callback=None):
     """ Main DGFT automation logic."""
     driver = None
+    def update_ui(message, level="info"):
+        """Safely update UI if callback is provided"""
+        if ui_callback:
+            try:
+                ui_callback(message, level)
+            except Exception as e:
+                print(f"⚠️ UI update failed: {e}")
     all_extracted_records = []
     def update_ui(message, level="info"):
         """Safely update UI if callback is provided"""
@@ -738,6 +745,7 @@ def main(data=None,api_client=None,ui_callback=None):
         creds = fetch_credentials(session_data,api_client)
         if not creds:
             raise Exception("Failed to fetch credentials")
+        update_ui("⚙️ Preparing browser settings...", "info")
         chrome_opts = Options()
         chrome_opts.add_argument("--incognito") 
         
@@ -814,8 +822,10 @@ def main(data=None,api_client=None,ui_callback=None):
         
         try:
             print("🔄 Initializing Chrome browser...")
+            update_ui("🚀 Chrome is trying to open... Please wait", "warning")
             driver = webdriver.Chrome(options=chrome_opts)
             print("✅ Chrome browser initialized successfully")
+            update_ui("✅ Chrome has opened successfully!", "success")
         except Exception as e:
             print(f"❌ Failed to initialize Chrome browser: {e}")
             print("💡 Tip: ChromeDriver should be installed automatically on app startup")
@@ -826,6 +836,7 @@ def main(data=None,api_client=None,ui_callback=None):
             )
 
         # driver.implicitly_wait(10)
+        update_ui("🌐Loading DGFT website...", "warning")
         driver.maximize_window()
         wait = WebDriverWait(driver, 60)
         MAX_NAV_RETRIES = 3
@@ -874,7 +885,7 @@ def main(data=None,api_client=None,ui_callback=None):
                 user_message="Network seems slow. Please try again later",
                 technical_details="failed to load website home page"
             )
-
+        update_ui("✅ DGFT website loaded successfully!", "success") 
         if dgft_login(driver, wait, creds):
             hide_loader(driver)
             print("✅ Successfully logged into DGFT")

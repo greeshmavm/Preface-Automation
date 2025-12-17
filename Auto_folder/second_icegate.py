@@ -35,12 +35,12 @@ from Auto_folder.exceptions import (
 API_SB_LIST = "api/v1/reconciliation/shipping/bill/list"
 API_UPDATE_SCRIP = "api/v1/reconciliation/scrip-number/update"
 
-# class UserCancelledAutomationException(Exception):
-#     """Raised when user explicitly cancels the automation"""
-#     pass   
 class UserCancelledAutomationException(Exception):
-    def __init__(self, message="User cancelled automation"):
-        super().__init__(message)
+    """Raised when user explicitly cancels the automation"""
+    pass   
+# class UserCancelledAutomationException(Exception):
+#     def __init__(self, message="User cancelled automation"):
+#         super().__init__(message)
 
 def fetch_credentials(session_data,api_client):
     #Fetch login credentials from backend API.
@@ -1769,6 +1769,13 @@ def navigate_back_to_scheme_list(driver, wait):
 def main(data=None,api_client=None,ui_callback=None, status_callback=None):
     #Main automation logic.
     driver = None
+    def update_ui(message, level="info"):
+        """Safely update UI if callback is provided"""
+        if ui_callback:
+            try:
+                ui_callback(message, level)
+            except Exception as e:
+                print(f"⚠️ UI update failed: {e}")
     cancellation_occurred = False
     try:
         if data:
@@ -1797,6 +1804,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
         # ============================================================
         # 3. SETUP CHROME OPTIONS (FIXED)
         # ============================================================
+        update_ui("⚙️ Preparing browser settings...", "info")
         chrome_opts = Options()
         chrome_opts.add_argument("--incognito")  
 
@@ -1874,8 +1882,10 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
 
         try:
             print("🔄 Initializing Chrome browser...")
+            update_ui("🚀 Chrome is trying to open... Please wait", "warning")
             driver = webdriver.Chrome(options=chrome_opts)
             print("✅ Chrome browser initialized successfully")
+            update_ui("✅ Chrome has opened successfully!", "success")
         except Exception as e:
             print(f"❌ Failed to initialize Chrome browser: {e}")
             print("💡 Tip: ChromeDriver should be installed automatically on app startup")
@@ -1885,6 +1895,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
                 technical_details=f"Chrome initialization error: {str(e)}"
             )     
         # driver.implicitly_wait(10)
+        update_ui("🌐Loading ICEGATE website...", "warning")
         driver.maximize_window()    
         wait = WebDriverWait(driver, 60)
         # =======================================
@@ -1935,6 +1946,7 @@ def main(data=None,api_client=None,ui_callback=None, status_callback=None):
                 user_message="The page could not be loaded, due to slow network. Please try again later.",
                 technical_details=f"Failed to navigate to {govt_website_url} after {MAX_NAV_RETRIES} attempts."
             )
+        update_ui("✅ ICEGATE website loaded successfully!", "success") 
         OVERLAY_XPATH = "//div[contains(@class, 'overlay') and contains(@style, 'z-index: 99999')]"
         try:
             WebDriverWait(driver, 10).until(
