@@ -51,12 +51,8 @@ def fetch_credentials(session_data,api_client):
 
 
 def dgft_login(driver, wait, creds):
-# ----------------------------
-# CLICK LOGIN LINK WITH RETRY
-# ----------------------------
     MAX_LOGIN_RETRY = 3
     login_loaded = False
-
     for attempt in range(1, MAX_LOGIN_RETRY + 1):
         try:
             # show a non-blocking loader for user feedback
@@ -717,13 +713,6 @@ def main(data=None,api_client=None,ui_callback=None):
             except Exception as e:
                 print(f"⚠️ UI update failed: {e}")
     all_extracted_records = []
-    def update_ui(message, level="info"):
-        """Safely update UI if callback is provided"""
-        if ui_callback:
-            try:
-                ui_callback(message, level)
-            except Exception as e:
-                print(f"⚠️ UI update failed: {e}")
     try:
         if data:
             print("✅ Received data from WebSocket trigger:")
