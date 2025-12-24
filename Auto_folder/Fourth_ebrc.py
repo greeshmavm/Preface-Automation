@@ -1,4 +1,4 @@
-"""Third DGFT Automation"""
+"""Fourth DGFT Automation"""
 import time
 import json
 import platform
@@ -14,16 +14,17 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.by import By
 from selenium.common.exceptions import TimeoutException, NoSuchElementException, StaleElementReferenceException
 from webdriver_manager.chrome import ChromeDriverManager
-import chromedriver_autoinstaller
+# import chromedriver_autoinstaller
 from Auto_folder.api_client import get_api_client
 from Auto_folder.loader_utils import show_loader_safe, show_loader_nonblocking, hide_loader
 from Auto_folder.exceptions import (
     ElementNotFoundException,
     LoginException,
-    NetworkException,
+    NetworkException
 )
 API_SESSION_BRC = "api/v1/ebrc/irm/create"
 API_SESSION_DATA = "api/v1/ebrc/automation/session/data"
+
 
 
 def fetch_credentials(session_data,api_client):
@@ -36,6 +37,7 @@ def fetch_credentials(session_data,api_client):
         )
         response.raise_for_status()
         data = response.json()
+        print("📥 SESSION API FULL RESPONSE:", data)
         
         if data.get("type") == "success":
             creds = data["data"]["credentials"]
@@ -46,8 +48,14 @@ def fetch_credentials(session_data,api_client):
             return None
     except requests.exceptions.RequestException as e:
         print(f"❌ Failed to connect to API or request error: {e}")
-        return None
+        raise NetworkException(
+            section="Credentials-Fetch from API",
+            user_message="Unable to reach the server right now. Please try again in a moment.",
+            technical_details=f"ConnectionError: {str(e)}"
+        )
 
+        return None
+   
 
 def dgft_login(driver, wait, creds):
     MAX_LOGIN_RETRY = 3
@@ -279,6 +287,341 @@ def dgft_login(driver, wait, creds):
 
     return logged_in
 
+def open_irm_orm_page(driver, wait):
+    MAX_NAV_RETRIES = 3
+    loader_shown = False
+    show_loader_nonblocking(driver,"Loading Dashboard...")
+    loader_shown = True
+    for attempt in range(1, MAX_NAV_RETRIES + 1):
+        try:
+            if attempt == 1:
+                show_loader_nonblocking(driver, " Opening IRM / ORM Repository…")
+                loader_shown = True
+            else:
+                show_loader_nonblocking(
+                    driver,
+                    f"🔄 The page is taking longer than usual to load. <br>Retrying... ({attempt}/{MAX_NAV_RETRIES})"
+                )
+                print("Opening IRM/ORM Repository...")
+                services_menu = wait.until(EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='Services']")))
+                driver.execute_script("arguments[0].click();", services_menu)
+                time.sleep(1)
+
+                ebrc = wait.until(EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='eBRC']")))
+                driver.execute_script("arguments[0].click();", ebrc)
+                time.sleep(1)
+
+                irm_repo = wait.until(EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='IRM / ORM Repository']")))
+                driver.execute_script("arguments[0].click();", irm_repo)
+                time.sleep(2)
+                show_loader_nonblocking(
+                    driver,
+                    "✅ IRM / ORM Repository opened successfully"
+                )
+                hide_loader(driver)
+                print("✅ IRM/ORM Repository page opened.")
+                return
+        except Exception as e:
+            print(f"⚠️ Navigation attempt {attempt} failed: {e}")
+
+            if attempt == MAX_NAV_RETRIES:
+                show_loader_nonblocking(driver, "❌ Unable to open IRM / ORM Repository.<br>"
+                    "Please check your internet connection and try again.")
+                hide_loader(driver)
+                raise ElementNotFoundException(
+                      section="IRM/ORM Repository option",
+                        user_message="The page couldn’t load fully. Please try again.",
+                        technical_details=f"Unable to click/ Not found : {str(e)}"
+                )
+                
+            
+def set_dgft_date(driver, element, date_value):
+    # ... (Keep your existing date function) ...
+    driver.execute_script("""
+        arguments[0].value = arguments[1];
+        arguments[0].dispatchEvent(new Event('input', { bubbles: true }));
+        arguments[0].dispatchEvent(new Event('change', { bubbles: true }));
+        arguments[0].dispatchEvent(new Event('blur'));
+    """, element, date_value)
+    time.sleep(0.3)
+
+def process_date_range(driver, wait, start_date, end_date, headers):
+    print(f"\n🔄 Processing date range: {start_date} → {end_date}")
+    MAX_RANGE_RETRIES = 2
+    loader_shown = False
+    show_loader_nonblocking(driver,f"Processing date ranges: {start_date} → {end_date}")
+    loader_shown=True
+    for attempt in range(1, MAX_RANGE_RETRIES + 1):
+        try:
+            if attempt == 1:
+                show_loader_nonblocking(
+                    driver,
+                    f"📅 Fetching records ({start_date} → {end_date})"
+                )
+                loader_shown = True
+            else:
+                show_loader_nonblocking(
+                    driver,
+                    f"🔄 Retrying date range ({attempt}/{MAX_RANGE_RETRIES})"
+                )
+
+                from_date = wait.until(EC.element_to_be_clickable((By.ID, "remittanceDateFrom")))
+                to_date = wait.until(EC.element_to_be_clickable((By.ID, "remittanceDateTo")))
+
+                dgft_start = datetime.strptime(start_date, "%Y-%m-%d").strftime("%d/%m/%Y")
+                dgft_end   = datetime.strptime(end_date, "%Y-%m-%d").strftime("%d/%m/%Y")
+                set_dgft_date(driver, from_date, dgft_start)
+                set_dgft_date(driver, to_date, dgft_end)
+                # val = driver.execute_script("return arguments[0].value;")
+                # print("📅 Date field value after set:", val)
+
+                search_btn = wait.until(EC.element_to_be_clickable((By.ID, "ebrcSearch")))
+                driver.execute_script("arguments[0].click();", search_btn)
+
+                # Wait for the initial search results to load
+                time.sleep(3)
+
+                all_records = []
+                current_page = 1
+
+        # ----------------------------------------------------
+        # PAGINATION LOOP START
+        # ----------------------------------------------------
+                while True:
+                    print(f"   → Fetching data from Page {current_page}...")
+
+                    # 1. Extract data from the current page
+                    records = extract_ebrc_table_with_expand(driver, wait, headers)
+                    all_records.extend(records)
+
+                    try:
+                        next_button_li = wait.until(EC.presence_of_element_located((By.ID, "availableEbrc_next")))
+
+                        if "disabled" in next_button_li.get_attribute("class"):
+                            print("   → Reached the last page. Stopping pagination.")
+                            break
+
+                        next_link = next_button_li.find_element(By.TAG_NAME, "a")
+                        driver.execute_script("arguments[0].click();", next_link)
+                        current_page += 1
+                        time.sleep(1)
+
+                        wait.until(EC.staleness_of(next_button_li))  # Wait for the old button structure to disappear/refresh
+
+                    except Exception as e:
+                        # If the next button element isn't found, assume a single page or error
+                        print(f"   → Error or Next button element not found: {e}. Assuming single page.")
+                        break
+
+                hide_loader(driver)
+                print(f"✅ Date range completed: {len(all_records)} records")
+                return all_records
+        except Exception as e:
+            print(f"⚠️ Date range attempt {attempt} failed: {e}")
+
+            if attempt == MAX_RANGE_RETRIES:
+                if loader_shown:
+                    hide_loader(driver)
+                print("❌ Date range failed after retries")
+                return []
+
+def get_table_headers(driver,wait,max_retries=3):
+    print("Extracting table headers...")
+    loader_shown = False
+    show_loader_nonblocking( driver,"Loading IRM table.. ")
+    loader_shown =True
+    for attempt in range(1, max_retries + 1):
+        try:
+            if attempt == 1:
+                show_loader_nonblocking(driver, "📊 Loading table headers…")
+                loader_shown = True
+            else:
+                show_loader_nonblocking(
+                    driver,
+                    f"🔄 Table is taking longer than usual.<br>"
+                    f"Retrying table header extraction ({attempt}/{max_retries})…"
+                )
+                # Locate the specific headers in the table
+                thead_row = wait.until(EC.presence_of_element_located((By.XPATH, "//table[@id='availableEbrc']/thead/tr")))
+                th_elements = thead_row.find_elements(By.TAG_NAME, "th")
+
+                headers = []
+                for th in th_elements:
+                    # get_attribute("textContent") gets text even if hidden
+                    header_text = th.get_attribute("textContent").strip()
+
+                    # Clean up DataTables sorting text and remove trailing colons/spaces
+                    header_text = header_text.replace("activate to sort column ascending", "") \
+                        .replace("activate to sort column descending", "") \
+                        .strip()
+                    # Handle the first column (the expander button)
+                    if header_text == "#":
+                        header_text = "Row Index"
+                    headers.append(header_text)
+
+                print(f"Found {len(headers)} headers: {headers}")
+                show_loader_nonblocking(driver, "✅ Table headers extracted successfully")
+                if loader_shown:
+                    hide_loader(driver)
+                return headers
+        except Exception as e:
+            print("Error getting headers:", e)
+            if attempt == max_retries:
+                show_loader_nonblocking(
+                    driver,
+                    "❌ The page is taking longer than usual to load.<br>please try later."
+                )
+                if loader_shown:
+                    hide_loader(driver)
+
+                return []
+
+def extract_ebrc_table_with_expand(driver, wait, headers):
+    print("\nExtracting records (using fixed index mapping)...")
+
+    try:
+        tbody = wait.until(EC.presence_of_element_located((By.XPATH, "//table[@id='availableEbrc']/tbody")))
+        rows = tbody.find_elements(By.TAG_NAME, "tr")
+    except:
+        print("No data table found.")
+        return []
+
+    results = []
+
+    for row in rows:
+        # Skip the 'child' rows (the expansion drawers)
+        row_class = row.get_attribute("class")
+        if "child" in row_class:
+            continue
+
+        # Extract ALL columns, even hidden ones
+        cols = row.find_elements(By.TAG_NAME, "td")
+
+        # Skip empty rows (e.g., "No data available")
+        if len(cols) == 1 and "No data" in cols[0].get_attribute("textContent"):
+            continue
+
+        # Extract textContent from all cells
+        row_values = [c.get_attribute("textContent").strip() for c in cols]
+
+        # We need at least 19 columns for all data points
+        if len(row_values) < 19:
+            print("Warning: Row found with less than 19 columns. Skipping.")
+            continue
+    
+        record_dict = {}
+
+        record_dict["IRM Number"] = row_values[1]
+        record_dict["IRM Issue Date"] = row_values[2]
+        record_dict["IEC Number"] = row_values[3]
+        record_dict["Firm Name"] = row_values[4]
+        record_dict["Purpose Code"] = row_values[5]
+        record_dict["FCC"] = row_values[6]
+
+        record_dict["Remittance Amount(A)"] = row_values[7]
+        record_dict["Remittance Date"] = row_values[8]
+        record_dict["Amount Matched With e-BRC(B)"] = row_values[9]
+        record_dict["Balance Remaining (D = A - B - C)"] = row_values[10]
+        record_dict["Status"] = row_values[11]
+
+        record_dict["Remittance AD Code"] = row_values[12]
+        record_dict["Pan"] = row_values[13]
+        record_dict["Transmission Transaction Id"] = row_values[14]
+        record_dict["Remitter Name"] = row_values[15]
+        record_dict["Remitter Country"] = row_values[16]
+        record_dict["ORM Amount(C)"] = row_values[17]
+        record_dict["Bank Name"] = row_values[18]
+
+        results.append(record_dict)
+
+    return results
+
+def submit_irm_records(driver,api_client, data, irm_data):
+    """
+    Submits IRM records to backend API
+    """
+
+    if not irm_data:
+        print("⚠️ No IRM records to submit.")
+        return None
+
+    payload = {
+        "session_id": data["session_id"],
+        "process_type": data["process_type"],    
+        "irm_period_id": data["IRM_period_id"],
+        "irm_data": irm_data
+    }
+
+    print("📄 IRM records being submitted to API:")
+    print(json.dumps(irm_data, indent=2, ensure_ascii=False))
+
+    print("📤 Submitting IRM records to API...")
+    print(f"📦 Total IRMs: {len(irm_data)}")
+    try:
+        try:
+            show_loader_nonblocking(driver,"📤 Submitting IRM records...")
+        except:
+            pass
+
+        response = api_client.post(
+            "api/v1/ebrc/irm/create",
+            json=payload,
+            timeout=30
+        )
+
+        response.raise_for_status()
+        result = response.json()
+
+        print("✅ IRM submission completed")
+        print(json.dumps(result, indent=2))
+        try:
+            hide_loader(driver)
+            show_loader_nonblocking(driver,"✅ IRM records submitted successfully")
+            time.sleep(1)
+            hide_loader(driver)
+        except:
+            pass
+
+        return result
+    except TimeoutException:
+        try:
+            hide_loader(driver)
+            show_loader_nonblocking(driver,"⏳ Server is taking too long to respond...")
+        except:
+            pass
+
+        raise NetworkException(
+            section="API Request",
+            user_message="The server is taking too long to respond. Please wait a moment and try again.",
+            technical_details="API request timeout after 30 seconds"
+        )
+
+    except requests.exceptions.HTTPError as http_err:
+        try:
+            hide_loader(driver)
+            show_loader_nonblocking(driver,"❌ Failed to submit IRM records.Server side issue.")
+        except:
+            pass
+        raise NetworkException(
+            section="API Request",
+            user_message="Failed to submit IRM records. Server issue.",
+            technical_details=f"HTTP error: {http_err} | Response: {response.text if response else 'No response'}"
+        )
+    except Exception as e:
+        try:
+            hide_loader(driver)
+            show_loader_nonblocking(driver,"Failed to submit IRM records.Please try agin later")
+            time.sleep(1)
+        except:
+            pass
+
+        raise NetworkException(
+            section="API Request",
+            user_message="Failed to submit IRM records. please try agin later.",
+            technical_details=str(e)
+        )
+        
+
 
 def main(data=None,api_client=None,ui_callback=None):
     driver = None
@@ -306,6 +649,11 @@ def main(data=None,api_client=None,ui_callback=None):
         creds = fetch_credentials(session_data,api_client)
         if not creds:
             raise Exception("Failed to fetch credentials")
+        # try:
+        #     creds = fetch_credentials(session_data, api_client)
+        # except Exception as e:
+        #     update_ui(f"❌ {str(e)}", "error")
+        #     raise
         update_ui("⚙️ Preparing browser settings...", "info")
         chrome_opts = Options()
         chrome_opts.add_argument("--incognito") 
@@ -344,7 +692,16 @@ def main(data=None,api_client=None,ui_callback=None):
         print(f"🔧 Chrome profile directory: {user_data_dir}")
         try:
             update_ui("🚀 Chrome is trying to open... Please wait", "warning")
-            driver = webdriver.Chrome(options=chrome_opts)
+            # driver = webdriver.Chrome(options=chrome_opts)
+            service = Service(
+                ChromeDriverManager().install()
+            )
+
+            driver = webdriver.Chrome(
+                service=service,
+                options=chrome_opts
+            )
+
             update_ui("✅ Chrome has opened successfully!", "success")
         except Exception as e:
             print(f"❌ Failed to initialize Chrome browser: {e}")
@@ -406,11 +763,92 @@ def main(data=None,api_client=None,ui_callback=None):
             hide_loader(driver)
             print("✅ Successfully logged into DGFT")
             update_ui("✅ Successfully logged into DGFT!", "success") 
-            raise ElementNotFoundException(
-                section="DGFT Logged IN",
-                user_message="Need to integreate automation after this",
-                technical_details="Need to integreate automation after this"
+            open_irm_orm_page(driver, wait)
+            headers=get_table_headers(driver,wait)
+            if not headers:
+                raise ElementNotFoundException(
+                    section="IRM Table",
+                    user_message="Unable to load IRM table headers",
+                    technical_details="get_table_headers returned empty list"
+                )
+            start_date = data.get("start_date")
+            end_date   = data.get("end_date")
+            if not start_date or not end_date:
+                raise ElementNotFoundException(
+                    section="Date Range",
+                    user_message="Date range missing from API",
+                    technical_details=f"start_date={start_date}, end_date={end_date}"
+                )
+            records = process_date_range(
+                driver,
+                wait,
+                start_date,
+                end_date,
+                headers
             )
+
+            all_extracted_records.extend(records)
+            # ------------------------------
+            # BUILD IRM API PAYLOAD
+            # ------------------------------
+            irm_data = []
+
+            for r in all_extracted_records:
+                irm_data.append({
+                    "irm_number": r.get("IRM Number"),
+
+                    "irm_issue_date": datetime.strptime(
+                        r.get("IRM Issue Date"), "%d/%m/%Y"
+                    ).strftime("%Y-%m-%d"),
+
+                    "iec_number": r.get("IEC Number"),
+                    "firm_name": r.get("Firm Name"),
+                    "purpose_code": r.get("Purpose Code"),
+                    "fcc": r.get("FCC"),
+
+                    "remittance_amount": r.get("Remittance Amount(A)"),
+
+                    "remittance_date": datetime.strptime(
+                        r.get("Remittance Date"), "%d/%m/%Y"
+                    ).strftime("%Y-%m-%d"),
+
+                    "remittance_ad_code": r.get("Remittance AD Code"),
+                    "pan": r.get("Pan"),
+                    "transmission_transaction_id": r.get("Transmission Transaction Id"),
+                    "remittance_name": r.get("Remitter Name")
+                })
+            print(f"🎯 Total IRM/ORM records extracted: {len(all_extracted_records)}")
+            update_ui(
+                f"🎯 Extracted {len(all_extracted_records)} IRM/ORM records",
+                "success"
+            )
+                # --------------------------------------------------
+                # SUBMIT IRM RECORDS TO API (FUNCTION CALL)
+                # --------------------------------------------------
+            if irm_data:
+                api_response = submit_irm_records(driver,
+                    api_client=api_client,
+                    data=data,
+                    irm_data=irm_data
+                )
+                print("API RESPONSE :")
+                print(api_response)
+
+                if api_response is not None:
+                    print("📥 API Response:")
+                    print(json.dumps(api_response, indent=2))
+                else:
+                    print("⚠️ No API response received")
+                update_ui(
+                    f"✅ IRM Submitted | Created: {api_response['data']['total_created']} | "
+                    f"Updated: {api_response['data']['total_updated']} | "
+                    f"Failed: {api_response['data']['total_failed']}",
+                    "success"
+                )
+            else:
+                print("⚠️ No IRM records to submit.")
+                update_ui("⚠️ No IRM records found to submit", "warning")
+
         else:
             print("❌ DGFT login failed or captcha not completed.")
             raise Exception("DGFT login failed")
@@ -439,6 +877,7 @@ def main(data=None,api_client=None,ui_callback=None):
                 print("✅ Cleaned up temporary Chrome profile")
         except:
             pass
+
 
 
 def run_Fourth_ebrc_automation(data=None,ui_callback=None):
