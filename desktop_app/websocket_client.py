@@ -150,6 +150,7 @@ class WebSocketClient:
             from Auto_folder.second_icegate import run_second_icegate_automation
             from Auto_folder.Third_ebrc import run_third_ebrc_automation
             from Auto_folder.Fourth_ebrc import run_Fourth_ebrc_automation
+            from Auto_folder.FIfth_IRM_Matching import run_Fifth_ebrc_automation
             from Auto_folder.api_client import get_api_client
             from Auto_folder.exceptions import AutomationException
             api_client = get_api_client(self.auth_manager)
@@ -189,7 +190,11 @@ class WebSocketClient:
             elif process_type == 'IRM_FETCH':
                 self.ui_manager.update_status("▶ Running EBRC IRM Fetch Automation", "info")
                 await loop.run_in_executor(None, run_Fourth_ebrc_automation, data, ui_update_callback)
-            
+                
+            elif process_type == 'IRM_SB_MATCH':
+                self.ui_manager.update_status("▶ Running EBRC IRM Matching Automation", "info")
+                await loop.run_in_executor(None, run_Fifth_ebrc_automation, data, ui_update_callback)
+
             else:
                 raise Exception(f"Unknown process type: {process_type}")
             
