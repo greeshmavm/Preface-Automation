@@ -735,6 +735,7 @@ def handle_irm(driver, wait, IRM_NO, IRM_amt_for_EBrc, fallback_time=30):
         print("✅ IRM attached successfully")
         try:
             show_loader_nonblocking(driver,"✅ IRM attached successfully")
+            
         except:
             pass
     finally:
@@ -1005,6 +1006,21 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
     # =========================
     # 3️⃣ SAVE & NEXT
     # =========================
+    hide_loader(driver)
+    show_loader_nonblocking(
+        driver,
+        "⏸ Please verify all entered details on screen<br>"
+        "Click <b>PAUSE</b> now if you need time to review"
+    )
+
+    # Give user time to react (press Pause)
+    interruptible_sleep(3)
+
+    # If user paused, automation will wait here safely
+    wait_if_paused()
+
+    hide_loader(driver)
+    
     saved = False
 
     for attempt in range(1, MAX_RETRY + 1):
@@ -1066,7 +1082,7 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
     # 5️⃣ USER PASTE MODAL
     # =========================
     hide_loader(driver)
-    show_loader_nonblocking(driver, "🛑 Please paste & submit the eBRC number in the modal.<br> Only after signing the eBRC.")
+    show_loader_nonblocking(driver, "🛑 Please paste & submit the eBRC number in the modal.<br> Only after manually signing the eBRC.")
     interruptible_sleep(3)
     hide_loader(driver)
 
@@ -1262,12 +1278,12 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client):
             hide_loader(driver)
             show_loader_nonblocking(
                 driver,
-                "⏸ Please verify all IRM details on screen<br>"
+                "⏸ Please verify all entered details on screen<br>"
                 "Click <b>PAUSE</b> now if you need time to review"
             )
 
             # Give user time to react (press Pause)
-            interruptible_sleep(3)
+            interruptible_sleep(4)
 
             # If user paused, automation will wait here safely
             wait_if_paused()
