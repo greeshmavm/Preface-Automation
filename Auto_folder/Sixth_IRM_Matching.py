@@ -21,6 +21,8 @@ from Auto_folder.exceptions import (
     LoginException,
     NetworkException
 )
+import base64
+import os
 import threading
 import sys
 from selenium.webdriver.common.keys import Keys
@@ -28,6 +30,10 @@ from selenium.webdriver.support.ui import Select
 import tkinter as tk
 
 API_SESSION_DATA = "api/v1/ebrc/automation/session/data"
+API_EBRC_CERT_LIST = "api/v1/ebrc/certificate/generation/list"
+API_EBRC_UPLOAD_CONFIRM = "api/v1/ebrc/certificate/upload/confirm"
+
+
 
 def fetch_credentials(session_data,api_client):
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
@@ -57,6 +63,36 @@ def fetch_credentials(session_data,api_client):
         )
 
         return None
+
+def fetch_ebrc_certificate_list(session_data, api_client):
+    payload = {
+        "session_id": session_data["session_id"],
+        "process_type": "EBRC_CERTIFICATE"
+    }
+
+    try:
+        response = api_client.post(
+            API_EBRC_CERT_LIST,
+            json=payload,
+            timeout=10
+        )
+        response.raise_for_status()
+        data = response.json()
+
+        if data.get("type") != "success":
+            raise Exception(data.get("message", "Unknown API error"))
+
+        cert_list = data["data"].get("CERTIFICATE_LIST", [])
+        print(f"📥 eBRC Certificate records fetched: {len(cert_list)}")
+
+        return cert_list
+
+    except Exception as e:
+        raise NetworkException(
+            section="eBRC Certificate API",
+            user_message="Unable to fetch eBRC certificate details.",
+            technical_details=str(e)
+        )
 
 
 def dgft_login(driver, wait, creds):
@@ -289,8 +325,638 @@ def dgft_login(driver, wait, creds):
 
     return logged_in
 
+def wait_and_rename(download_dir, sb_no, brc_no):
+    timeout = 30
+    for _ in range(timeout):
+        files = [f for f in os.listdir(download_dir) if f.endswith(".pdf")]
+        if files:
+            original_file = os.path.join(download_dir, files[0])
+            new_name = f"{sb_no}_BRC_{brc_no}.pdf"
+            new_path = os.path.join(download_dir, new_name)
+            os.rename(original_file, new_path)
+            print("✔ File renamed:", new_name)
+            return new_path
+        time.sleep(1)
 
-def main(data=None,api_client=None,ui_callback=None):
+    # raise Exception("Download did not complete.")
+    
+    raise NetworkException(
+        section="Download ebrc_pdf",
+        user_message="Unable to download ebrc certificate. Plaese try again later.",
+        technical_details="Download did not complete"
+    )
+
+
+
+def Download_eBRC(driver, wait, ebrc_certificates, session_data, api_client,main_window_handle=None,existing_windows=None,update_ui=None):
+    upload_success = False            
+    upload_results = []
+    MAX_RETRY=3
+    navigation_success = False
+    nav_error= None
+    show_loader_nonblocking(driver,"🔄 Opening View / Cancel eBRC section...")
+    for attempt in range(1, MAX_RETRY + 1):
+
+        try:
+            show_loader_nonblocking(
+                driver,
+                f"🔄 Navigating to View / Cancel eBRC section (Attempt {attempt}/{MAX_RETRY})"
+            )
+            # Navigation steps...
+            services_menu = wait.until(
+                EC.presence_of_element_located((By.XPATH, "//a[normalize-space()='Services']")))
+            driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", services_menu)
+            ActionChains(driver).move_to_element(services_menu).perform()
+            services_menu.click()
+            time.sleep(2)
+
+            ebrc_option = wait.until(EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='eBRC']")))
+            ebrc_option.click()
+            time.sleep(1)
+
+            view_cancel = wait.until(
+                EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='View / Cancel eBRC']")))
+            view_cancel.click()
+            time.sleep(1)
+            print("✅ Opened View/Cancel eBRC section.")
+            navigation_success = True
+            show_loader_nonblocking(
+            driver,
+            "✅ View / Cancel eBRC section opened successfully"
+            )
+            break
+
+
+        except Exception as e:
+            nav_error=e
+            print(f"[ERROR] Failed to open eBRC section: {e}")
+            show_loader_nonblocking(driver,f"⚠ Navigation failed.<br> ..Please wait. ({attempt}/{MAX_RETRY}")
+            if attempt < MAX_RETRY:
+                show_loader_nonblocking(
+                    driver,
+                    f"⚠ Navigation failed (Attempt {attempt}/{MAX_RETRY})<br>Retrying..."
+                )
+                time.sleep(2)
+            else:
+                show_loader_nonblocking(
+                    driver,
+                    "❌ Unable to open View / Cancel eBRC section.<br> Please try agin later."
+                )
+
+    if not navigation_success:
+        hide_loader(driver)
+        show_loader_nonblocking(driver,"The page is taking longer than usual to load.<br> Please try again later")
+        raise ElementNotFoundException(
+        section="View/cancel option clicking",
+        user_message="The page is taking longer than usual to load.<br> Please try again later.",
+        technical_details="Unable to click on element"
+    )
+
+
+    # ------------------------------------------------------------------
+    # SHIPPING BILL SELECTION WITH RETRY FOR DATE FIELDS ---
+    # ------------------------------------------------------------------
+    
+    
+
+    for cert in ebrc_certificates:
+
+        selected_brc = cert["brc_no"]
+        start_date = cert["start_date"]
+        end_date = cert["end_date"]
+
+        print(f"\n🔄 Processing eBRC: {selected_brc} ({start_date} → {end_date})")
+
+        max_retries = 3
+        date_fields_ready= False
+
+        show_loader_nonblocking(driver, "🔄 Preparing page for downloading ebrc...")
+        for attempt in range(max_retries):
+            print(f"🔄 Attempting to select 'Ebrc' option (Attempt {attempt + 1}/{max_retries})...")
+            show_loader_nonblocking(
+            driver,
+            f"🔄 Selecting Bank Realisation(eBRC) option.(Attempt {attempt+1}/{max_retries})"
+            )
+
+            try:
+                # 1. Wait for the SELECT element (dropdown)
+                sbfield = wait.until(EC.visibility_of_element_located((By.XPATH, "//select[@id='txt_selectBill']")))
+                # sbfield.click()
+                driver.execute_script("""
+                arguments[0].value = 'bankRealisation';
+                arguments[0].dispatchEvent(new Event('change'));
+                """, sbfield)
+
+                # 2. Wait for the option and click it
+                sb_dropdown_option = wait.until(
+                    EC.element_to_be_clickable((By.XPATH, "//option[@id='bankRealisation']")))
+                sb_dropdown_option.click()
+
+                wait.until(
+                EC.visibility_of_element_located((By.ID, "fromDateOfSelectedBil"))
+                )
+                wait.until(
+                    EC.visibility_of_element_located((By.ID, "toDateOfSelectedBil"))
+                )
+                show_loader_nonblocking(driver, "✅ Date fields loaded successfully")
+                hide_loader(driver)
+                print("✅ Date fields are now visible")
+                date_fields_ready = True
+                break
+            except Exception as e:
+                print(f"failed to load date fields (Attempt {attempt + 1}/{max_retries}):{e}")
+                show_loader_nonblocking(
+                    driver,
+                    f"⚠ Date fields not loaded. Retrying ({attempt}/{max_retries})..."
+                )
+        if not date_fields_ready:
+            print("❌ Failed to load date fields after multiple attempts")
+            show_loader_nonblocking(driver,"The page is taking longer than usual to load.<br> Please try agin later."
+                                        )
+            hide_loader(driver)
+            raise ElementNotFoundException(
+                section="eBRC Search - Date Fields",
+                user_message="The page is taking longer than usual to load. Please try again later.",
+                technical_details="fromDateOfSelectedBil / toDateOfSelectedBil not visible after retries"
+            )
+            return False
+
+        
+        time.sleep(1)
+        MAX_RETRY = 3
+        Failure = None
+        
+        show_loader_nonblocking(
+            driver,
+            f"🔄 Preparing to search eBRC details<br>Maximum retries: {MAX_RETRY}"
+        )
+        for attempt in range(1, MAX_RETRY + 1):
+
+            try:
+                show_loader_nonblocking(
+                driver,
+                f"🔄 Searching eBRC details (Attempt {attempt}/{MAX_RETRY})<br>"
+                f"BRC: {selected_brc}"
+                )
+                BRC_no_field= wait.until(EC.presence_of_element_located((By.XPATH, "//input[@id='billOfEntryNumebr']")))
+                BRC_no_field.clear()
+                BRC_no_field.send_keys(selected_brc)
+
+                # 1. FILL DATE FIELDS
+           
+                from_date = wait.until(EC.element_to_be_clickable((By.XPATH, "//input[@id='fromDateOfSelectedBil']")))
+                to_date = wait.until(EC.element_to_be_clickable((By.XPATH, "//input[@id='toDateOfSelectedBil']")))
+
+                driver.execute_script(
+                    "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change'));",
+                    from_date, start_date
+                )
+
+                driver.execute_script(
+                    "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change'));",
+                    to_date, end_date
+                )
+
+                print(f"📅 Date range set: {start_date} | {end_date}")
+                show_loader_nonblocking(driver, "✅ eBRC search inputs filled  successfully")
+                break
+
+            except Exception as e:
+                Failure=e
+                print(f"❌ Error while filling date fields for {start_date}: {e}")
+                if attempt < MAX_RETRY:
+                    show_loader_nonblocking(
+                        driver,
+                        f"⚠ Failed to fill details (Attempt {attempt}/{MAX_RETRY})<br>"
+                        "Retrying..."
+                    )
+                    
+                else:
+                    show_loader_nonblocking(
+                        driver,
+                        "❌ Failed to fill eBRC search inputs after all retries"
+                    )
+        else:
+            raise ElementNotFoundException(
+                section="eBRC Search - Input Fields",
+                user_message="The page couldn’t load fully. Please try again later.",
+                technical_details=str(Failure)
+            )
+
+        MAX_SEARCH_RETRY = 3
+        search_click_error = None
+
+        show_loader_nonblocking(
+            driver,
+            f"🔎 Preparing to click Search button<br>"
+            f"Maximum retries: {MAX_SEARCH_RETRY}"
+        )
+        for attempt in range(1, MAX_SEARCH_RETRY + 1):
+            try:
+                show_loader_nonblocking(
+                    driver,
+                    f"🔎 Clicking Search button (Attempt {attempt}/{MAX_SEARCH_RETRY})"
+                )
+                search_btn = wait.until(
+                    EC.element_to_be_clickable((By.XPATH, "//button[@id='repSearchBtn']"))
+                )
+                driver.execute_script("arguments[0].click();", search_btn)
+                print("🔎 Clicked Search")
+                show_loader_nonblocking(
+                    driver,
+                    "✅ Search button clicked successfully"
+                )
+                # ⏳ wait briefly for table to refresh
+                time.sleep(2)
+                break
+            except Exception as e:
+                search_click_error = e
+                print(f"⚠ Search click failed (Attempt {attempt}): {e}")
+
+                if attempt < MAX_SEARCH_RETRY:
+                    show_loader_nonblocking(
+                        driver,
+                        f"⚠ Search click failed (Attempt {attempt}/{MAX_SEARCH_RETRY})<br>"
+                        "Retrying Search button..."
+                    )
+                    time.sleep(2)
+                else:
+                    show_loader_nonblocking(
+                        driver,
+                        "❌ Unable to click Search button after all retries"
+                    )
+
+        else:
+            raise ElementNotFoundException(
+                section="eBRC Search - Search Button",
+                user_message="The page couldn’t load fully. Please try again later.",
+                technical_details=str(search_click_error)
+            )
+           
+
+        # 🔍 Check for "No data available in table"
+        try:
+            no_data_cell = driver.find_element(
+                By.XPATH, "//td[contains(@class,'dataTables_empty')]"
+            )
+
+            if no_data_cell.is_displayed():
+                msg = f"❌ No eBRC found for {selected_brc} ({start_date} → {end_date})"
+                print(msg)
+
+                # 🔔 Show loader message to user
+                show_loader_nonblocking(driver, msg)
+                time.sleep(2)
+                hide_loader(driver)
+                update_ui(f"❌ No eBRC found for {selected_brc} ({start_date} → {end_date})")
+
+                continue
+
+                # 🚫 Skip this BRC and move to next
+                break   # exits retry loop for this BRC
+
+        except NoSuchElementException:
+            # ✅ Table has data → continue normal flow
+            pass
+
+        ebrc_table= wait.until(EC.presence_of_element_located((By.XPATH,"//table[@id='eBRCTable']")))
+        brc_no_intable = f"//table[@id='eBRCTable']//tbody//tr//td[1]//a[contains(text(), '{selected_brc}')]"
+        brc_no_intable = f"//table[@id='eBRCTable']//tbody//tr//td[1]//a[contains(text(), '{selected_brc}')]"
+
+        # Extract SB Number (3rd column)
+        try:
+            sb_no_xpath = "//table[@id='eBRCTable']//tbody//tr[1]//td[3]"
+            sb_no_element = wait.until(EC.presence_of_element_located((By.XPATH, sb_no_xpath)))
+            sb_no = sb_no_element.text.strip()
+            print("📌 Extracted Shipping Bill No:", sb_no)
+        except:
+            print("❌ SB No not found!")
+            sb_no = "UNKNOWN_SB"
+
+        # try:
+        #     brc_link = wait.until(EC.element_to_be_clickable((By.XPATH, brc_no_intable)))
+        #     driver.execute_script("arguments[0].click();", brc_link)
+        #     print("✅ Clicked BRC:", selected_brc)
+
+        # except Exception as e:
+        #     print("❌ BRC not found:", selected_brc, "| Error:", e)
+        MAX_RETRY=3
+        RETRY_DELAY = 2
+        show_loader_nonblocking(driver, "⏳ Searching for eBRC...")
+        ebrc_found=False
+        for attempt in range(1, MAX_RETRY + 1):
+            try:
+                show_loader_nonblocking(
+                    driver,
+                    f"🔄 Attempt {attempt}/{MAX_RETRY}: locating eBRC..."
+                )
+
+                brc_link = wait.until(
+                    EC.element_to_be_clickable((By.XPATH, brc_no_intable))
+                )
+                driver.execute_script("arguments[0].click();", brc_link)
+                show_loader_nonblocking(driver, "✅ eBRC clicked successfully")
+                time.sleep(1)
+                hide_loader(driver)
+                ebrc_found= True
+                break
+            except TimeoutException:
+                if attempt < MAX_RETRY:
+                    show_loader_nonblocking(
+                        driver,
+                        f"⚠️ eBRC link not found. Retrying ({attempt}/{MAX_RETRY})..."
+                    )
+                    time.sleep(RETRY_DELAY)
+                else:
+                    # FINAL FAILURE
+                    show_loader_nonblocking(
+                        driver,
+                        "❌ No eBRC present for this date range"
+                    )
+                    time.sleep(2)
+                    hide_loader(driver)
+            except Exception as e:
+                show_loader_nonblocking(
+                    driver,
+                    "❌ Unable to find ebrc download link."
+                )
+                time.sleep(2)
+                hide_loader(driver)
+                print("Error:", e)
+                break  # exit retry loop
+
+        if not ebrc_found:
+            print(f"➡️ Continuing to next date range: {start_date} → {end_date}")
+            continue  # next date range
+
+        # ✅ eBRC FOUND → continue normal flow here
+        print(f"🎯 eBRC processed for {start_date} → {end_date}")
+
+        MAX_RETRIES = 3
+        RETRY_DELAY = 2
+
+        # loader before first attempt
+        show_loader_nonblocking(driver, "⏳ Preparing to click Print button...")
+
+        existing_windows = driver.window_handles.copy()
+        print_success = False
+
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                show_loader_nonblocking(
+                    driver,
+                    f"🔄  Clicking Print button:Attempt {attempt}/{MAX_RETRIES}."
+                )
+
+                print_button = wait.until(
+                    EC.presence_of_element_located((By.XPATH, "//button[@id='printBtn']"))
+                )
+
+                driver.execute_script(
+                    "arguments[0].scrollIntoView({block: 'center'});",
+                    print_button
+                )
+                driver.execute_script("arguments[0].click();", print_button)
+
+                # wait UNTIL new window opens (event-based, not fixed time)
+                WebDriverWait(driver, 10).until(
+                    EC.new_window_is_opened(existing_windows)
+                )
+
+                show_loader_nonblocking(
+                    driver,
+                    "✅ Print window opened successfully"
+                )
+                time.sleep(1)
+
+                hide_loader(driver)
+                print_success = True
+                break
+
+            except TimeoutException:
+                if attempt < MAX_RETRIES:
+                    show_loader_nonblocking(
+                        driver,
+                        f"⚠️ Print window not opened. Retrying ({attempt}/{MAX_RETRIES})..."
+                    )
+                    time.sleep(RETRY_DELAY)
+                else:
+                    show_loader_nonblocking(
+                        driver,
+                        "❌ Print window did not open"
+                    )
+                    time.sleep(2)
+                    hide_loader(driver)
+
+            except Exception as e:
+                show_loader_nonblocking(
+                    driver,
+                    "❌ Unable to click Print button.<br>The page is taking longer than usual to load."
+                )
+                time.sleep(2)
+                hide_loader(driver)
+                print(f"Print button error: {e}")
+                break  # non-fatal, exit retry loop
+
+        if not print_success:
+            print("➡️ Continuing flow without print window")
+            continue
+
+
+        # Find the new window handle that isn't the main one
+        new_window_handle = None
+        for handle in driver.window_handles:
+            if handle != main_window_handle:
+                new_window_handle = handle
+                break
+
+        if new_window_handle:
+            driver.switch_to.window(new_window_handle)
+            print(f"New tab detected. Switched focus to: {driver.current_url}")
+
+            # Verify it is a blob URL just in case
+            if "blob:" not in driver.current_url:
+                print("⚠️ Warning: Expected a blob URL but got something else.")
+            pdf_blob_url = driver.current_url
+
+            if not pdf_blob_url.startswith("blob:"):
+                print("❌ Current tab is not a blob URL")
+                return False
+            print("📌 Extracted actual PDF blob URL:", pdf_blob_url)
+
+            # --- JAVASCRIPT DOWNLOAD ---
+            get_blob_js = """
+                var uri = arguments[0];
+                var callback = arguments[1];
+                var xhr = new XMLHttpRequest();
+                xhr.responseType = 'blob';
+                xhr.onload = function() {
+                    var reader = new FileReader();
+                    reader.onloadend = function() { callback(reader.result); };
+                    reader.readAsDataURL(xhr.response);
+                };
+                xhr.open('GET', uri, true);
+                xhr.send();
+            """
+
+            base64_data_url = driver.execute_async_script(get_blob_js, pdf_blob_url)
+            base64_content = base64_data_url.split(",")[1]
+
+            file_bytes = base64.b64decode(base64_content)
+
+            # --- SAVE AS SB NO ---
+            download_dir = os.path.join(os.path.expanduser("~"), "Downloads")
+            safe_sb = sb_no.replace("/", "_")
+            file_path = os.path.join(download_dir, f"{safe_sb}.pdf")
+
+            with open(file_path, "wb") as f:
+                f.write(file_bytes)
+
+            print(f"🎉 SUCCESS: Saved file as {safe_sb}.pdf")
+            # ===============================
+            # ⬆️ UPLOAD PDF TO S3
+            # ===============================
+            upload_success = upload_pdf_to_s3(
+                presigned_url=cert["presigned_url"],
+                presigned_fields=cert["presigned_fields"],
+                file_path=file_path
+            )
+
+            upload_results.append({
+                "brc_number": selected_brc,
+                "file_upload": upload_success
+            })
+
+            # # =========================================
+            # # 📤 CALL UPLOAD CONFIRMATION API (PER eBRC)
+            # # =========================================
+            # if upload_success:
+            #     confirm_payload = {
+            #         "session_id": session_data["session_id"],
+            #         "process_type": "CERTIFICATE_GENERATION",
+            #         "upload_results": [
+            #             {
+            #                 "brc_number": selected_brc,
+            #                 "file_upload": upload_success
+            #             }
+            #         ]
+            #     }
+            #     print("📤 CONFIRM API URL:", API_EBRC_UPLOAD_CONFIRM)
+            #     print("📤 CONFIRM PAYLOAD:")
+            #     print(json.dumps(confirm_payload, indent=2))
+            #     try:
+            #         response = api_client.post(
+            #             API_EBRC_UPLOAD_CONFIRM,
+            #             json=confirm_payload,
+            #             timeout=10
+            #         )
+            
+                   
+            #         print("📥 Confirm API Status:", response.status_code)
+            #         print(f"Upload pdf response",response)
+            #         print("📥 CONFIRM RESPONSE:", response.json())
+            #         if response.status_code in (200, 201):
+            #             print(f"✅ Confirmed upload for BRC: {selected_brc}")
+            #         else:
+            #             print(f"❌ Confirmation failed for BRC: {selected_brc}")
+
+            #     except Exception as e:
+            #         print(f"❌ Upload confirmation failed for BRC {selected_brc}: {e}")
+            # else:
+            #     print(f"⚠ Skipping confirmation for {selected_brc} due to upload failure")   
+
+
+            # --- Cleanup: Close the PDF tab and switch back ---
+            driver.close()
+            driver.switch_to.window(main_window_handle)
+            print("Closed PDF tab and switched back to main window.")
+            continue
+            # break
+
+        else:
+            print("❌ Error: New tab handle not found after clicking print.")
+            return False
+    # =========================================
+    # 📤 CALL UPLOAD CONFIRMATION API (PER eBRC)
+    # =========================================
+    if upload_success:
+        confirm_payload = {
+            "session_id": session_data["session_id"],
+            "process_type": session_data["process_type"],
+            "upload_results": [
+                {
+                    "brc_number": selected_brc,
+                    "file_upload": upload_success
+                }
+            ]
+        }
+        print("📤 CONFIRM API URL:", API_EBRC_UPLOAD_CONFIRM)
+        print("📤 CONFIRM PAYLOAD:")
+        print(json.dumps(confirm_payload, indent=2))
+        try:
+            response = api_client.post(
+                API_EBRC_UPLOAD_CONFIRM,
+                json=confirm_payload,
+                timeout=10
+            )
+    
+            
+            print("📥 Confirm API Status:", response.status_code)
+            print(f"Upload pdf response",response)
+            print("📥 CONFIRM RESPONSE:", response.json())
+            if response.status_code in (200, 201):
+                print(f"✅ Confirmed upload for BRC: {selected_brc}")
+            else:
+                print(f"❌ Confirmation failed for BRC: {selected_brc}")
+
+        except Exception as e:
+            print(f"❌ Upload confirmation failed for BRC {selected_brc}: {e}")
+    else:
+        print(f"⚠ Skipping confirmation for {selected_brc} due to upload failure")   
+        
+            
+    # print("\n✅ All eBRC processing completed")
+    # return True
+
+def upload_pdf_to_s3(presigned_url, presigned_fields, file_path):
+    """
+    Upload PDF to S3 using presigned POST URL.
+    Returns True if upload success, else False.
+    """
+    try:
+        with open(file_path, "rb") as f:
+            files = {
+                "file": (os.path.basename(file_path), f, "application/pdf")
+            }
+
+            response = requests.post(
+                presigned_url,
+                data=presigned_fields,
+                files=files,
+                timeout=30
+            )
+
+        print(f"Upload pdf to s3:",response)
+
+        if response.status_code in (200, 204):
+            print("✅ PDF uploaded to S3 successfully")
+            return True
+        else:
+            print("❌ S3 upload failed:", response.status_code, response.text)
+            return False
+
+    except Exception as e:
+        print("❌ Exception during S3 upload:", e)
+        # raise NetworkException(
+        #     section="S3 Upload",
+        #     user_message="Unable to upload eBRC certificate. Please try again later.",
+        #     technical_details=str(e)
+        # )
+        return False
+
+
+
+def main(data=None,api_client=None,ui_callback=None,main_window_handle=None,existing_windows=None,):
     driver = None
     def update_ui(message, level="info"):
         if ui_callback:
@@ -429,13 +1095,43 @@ def main(data=None,api_client=None,ui_callback=None):
         if dgft_login(driver, wait, creds):
             hide_loader(driver)
             print("✅ Successfully logged into DGFT")
-            
+             # 🔽 NEW: Fetch eBRC details from API
+            ebrc_certificates = fetch_ebrc_certificate_list(
+                session_data=session_data,
+                api_client=api_client
+            )
+
+            if not ebrc_certificates:
+                raise Exception("No eBRC certificates available for download")
+                    
             
             update_ui("✅ Successfully logged into DGFT!", "success") 
         else:
             print("❌ DGFT login failed or captcha not completed.")
             update_ui("✅ DGFT login failed!", "success") 
             raise Exception("DGFT login failed")
+        # ===============================
+        # 📥 DOWNLOAD eBRC
+        # ===============================
+        update_ui("📥 Starting eBRC download...", "info")
+
+        main_window_handle = driver.current_window_handle
+
+        download_success = Download_eBRC(
+            driver=driver,
+            wait=wait,
+            ebrc_certificates=ebrc_certificates,
+            session_data=session_data,
+            api_client=api_client,
+            main_window_handle=main_window_handle,
+            existing_windows=existing_windows,update_ui=update_ui
+        )
+
+        if download_success:
+            update_ui("🎉 eBRC downloaded successfully!", "success")
+        else:
+            update_ui("❌ eBRC download failed.", "error")
+
 
     except Exception as e:
         import traceback

@@ -1,4 +1,4 @@
-"""Fourth DGFT Automation"""
+"""Fifth DGFT Automation"""
 import time
 import json
 import platform
@@ -35,9 +35,13 @@ tk_root = None
 pause_flag = False
 
 
+
 def wait_if_paused():
     global pause_flag
     while pause_flag:
+        if tk_root is None or not tk_root.winfo_exists():
+            pause_flag = False
+            break
         time.sleep(0.1)
 
 def trace_calls(frame, event, arg):
@@ -46,6 +50,32 @@ def trace_calls(frame, event, arg):
 
 def start_global_trace():
     sys.settrace(trace_calls)
+def close_control_window():
+    global tk_root
+    try:
+        if tk_root and tk_root.winfo_exists():
+            tk_root.after(0, tk_root.destroy)
+            print("🧹 Automation Control window closed")
+    except Exception as e:
+        print(f"⚠️ Failed to close control window: {e}")
+def browser_watchdog(driver):
+    """
+    Monitors browser state.
+    If browser is manually closed, shuts down control window & exits safely.
+    """
+    global pause_flag
+    while True:
+        time.sleep(1)
+        try:
+            # This fails immediately if browser is closed
+            _ = driver.current_url
+        except Exception:
+            print("🛑 Browser closed manually — shutting down automation UI")
+            pause_flag = False
+            close_control_window()
+            break
+
+
 
 def control_window():
     global pause_flag,tk_root
@@ -69,6 +99,12 @@ def control_window():
         pause_flag = False
         status_label.config(text="Status: Running", fg="green")
         print("▶ Automation Resumed")
+     # ✅ Closing automation controlling modal
+    def on_close():
+        global pause_flag
+        pause_flag = False
+        root.destroy()
+    root.protocol("WM_DELETE_WINDOW", on_close)
 
     tk.Button(root, text="Pause", width=20, command=pause_action).pack(pady=5)
     tk.Button(root, text="Resume", width=20, command=resume_action).pack(pady=5)
@@ -228,6 +264,7 @@ def fetch_sb_irm_list(api_client, session_id):
 def submit_ebrc_number(
     api_client,
     session_id,
+
     process_type,
     sb_no,
     ebrc_no,
@@ -942,7 +979,7 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
             if sb_not_found:
                 show_loader_nonblocking(
                     driver,
-                    "✍ Filling SB details manually..."
+                    "✍ Filling SB details.<br> Please wait."
                 )
 
                 currency_dropdown = Select(
@@ -1122,6 +1159,108 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
         print(f"❌ Failed to submit eBRC number to API: {e}")
     return True
 
+
+def delete_all_drafts_if_present(driver, wait):
+    """
+    Deletes all existing draft applications if present.
+    Returns True if any draft was deleted, False otherwise.
+    """
+
+    wait_if_paused()
+
+    # ✅ REAL draft check (radio buttons only)
+    radios = driver.find_elements(
+        By.XPATH,
+        "//input[contains(@class,'appDraft')]"
+    )
+
+    if not radios:
+        print("✅ No draft applications present. Skipping delete step.")
+        return False
+    total=len(radios)
+    deleted=0
+
+    show_loader_nonblocking(
+        driver,
+        f"🗑 {len(radios)} draft(s) found.<br>"
+        "Preparing to delete drafts before starting new application..."
+    )
+
+    while True:
+        wait_if_paused()
+
+        radios = driver.find_elements(
+            By.XPATH,
+            "//input[contains(@class,'appDraft')]"
+        )
+
+        if not radios:
+            hide_loader(driver)
+            show_loader_nonblocking(driver, "✅ All draft applications deleted successfully")
+            hide_loader(driver)
+            print("✅ All draft applications deleted.")
+            return True
+        deleted+=1
+        show_loader_nonblocking(
+            driver,
+            f"🗑 Deleting draft {deleted} / {total}..."
+        )
+        print(f"⚠ {len(radios)} draft(s) remaining. Deleting...")
+
+        try:
+            # 1️⃣ Click first radio
+            driver.execute_script("arguments[0].click();", radios[0])
+            interruptible_sleep(0.3)
+
+            # 2️⃣ Action dropdown (same row)
+            action_btn = radios[0].find_element(
+                By.XPATH, "./ancestor::tr//button[contains(@class,'dropdown-toggle')]"
+            )
+            driver.execute_script("arguments[0].click();", action_btn)
+
+            # 3️⃣ Delete
+            delete_btn = wait.until(
+                EC.element_to_be_clickable(
+                    (By.XPATH, "//a[contains(@class,'deleteDraft')]")
+                )
+            )
+            driver.execute_script("arguments[0].click();", delete_btn)
+
+            # 4️⃣ Confirm OK
+            ok_btn = wait.until(
+                EC.element_to_be_clickable(
+                    (By.XPATH, "//button[contains(@class,'bootbox-accept')]")
+                )
+            )
+            driver.execute_script("arguments[0].click();", ok_btn)
+
+            wait.until(EC.invisibility_of_element(ok_btn))
+            interruptible_sleep(1)
+            # 🔔 Close success popup
+            try:
+                success_close = wait.until(
+                    EC.element_to_be_clickable(
+                        (By.XPATH, "//button[contains(@class,'bootbox-close-button')]")
+                    )
+                )
+                driver.execute_script("arguments[0].click();", success_close)
+                wait.until(EC.invisibility_of_element(success_close))
+            except TimeoutException:
+                pass
+
+            interruptible_sleep(0.5)
+
+        except Exception as e:
+            print("⚠ Delete retry due to DOM refresh:", e)
+            show_loader_nonblocking(
+                driver,
+                "⚠ Page refreshed by DGFT.<br>Retrying delete..."
+            )
+            interruptible_sleep(1)
+            continue
+
+
+
 def navigate_to_generate_ebrc(driver, wait):
     MAX_RETRY = 3
 
@@ -1169,6 +1308,21 @@ def navigate_to_generate_ebrc(driver, wait):
             driver.execute_script("arguments[0].click();", gen_ebrc)
             interruptible_sleep(2)
 
+            # =========================
+            # DELETE EXISTING DRAFTS
+            # =========================
+            show_loader_nonblocking(
+                driver,
+                "🗑 Checking & deleting existing draft applications..."
+            )
+            deleted= delete_all_drafts_if_present(driver, wait)
+            if deleted:
+                  print("🗑 Draft cleanup completed")
+            else:
+                print("➡ No drafts found. Continuing directly")
+
+            hide_loader(driver)
+
             start_new = wait.until(
                 EC.element_to_be_clickable((By.ID, "btnNewApp"))
             )
@@ -1209,7 +1363,7 @@ def navigate_to_generate_ebrc(driver, wait):
 
 
 
-def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client):
+def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client,update_ui):
     MAX_SB_RETRY = 2   # retry whole SB once if DGFT hiccups
 
     for sb_attempt in range(1, MAX_SB_RETRY + 1):
@@ -1315,7 +1469,7 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client):
                 hide_loader(driver)
                 show_loader_nonblocking(
                     driver,
-                    f"❌ Invoice failed<br>Skipping SB {dataset['sb_no']}"
+                    f"❌  Failed to fill invoice details<br> Skipping SB {dataset['sb_no']}"
                 )
                 interruptible_sleep(2)
                 hide_loader(driver)
@@ -1330,10 +1484,12 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client):
                 hide_loader(driver)
                 show_loader_nonblocking(
                     driver,
-                    f"❌ Post-search failed<br>Skipping SB {dataset['sb_no']}"
+                    f"❌ Failed to Search shipping bill in Repository.<br>Skipping SB {dataset['sb_no']}"
                 )
                 interruptible_sleep(2)
                 hide_loader(driver)
+                update_ui(f"❌ Failed to Search shipping bill in Repository.<br>Skipping SB {dataset['sb_no']}")
+
                 return False
 
             # =========================
@@ -1448,6 +1604,12 @@ def main(data=None,api_client=None,ui_callback=None):
                 service=service,
                 options=chrome_opts
             )
+            # 🔍 Start browser watchdog thread
+            threading.Thread(
+                target=browser_watchdog,
+                args=(driver,),
+                daemon=True
+            ).start()
 
             update_ui("✅ Chrome has opened successfully!", "success")
         except Exception as e:
@@ -1525,7 +1687,12 @@ def main(data=None,api_client=None,ui_callback=None):
             )
 
             if not sb_irm_list:
-                raise Exception("No SB/IRM data received from API")
+                # raise Exception("No SB/IRM data received from API")
+                raise ElementNotFoundException(
+                        section="IRM data received from API",
+                        user_message="Server error. Please try agian later",
+                        technical_details=f"No data received from API for processing sign ebrc,{e}"
+                )
 
             print(f"📦 Total SBs received from API: {len(sb_irm_list)}")
              # =========================
@@ -1542,7 +1709,8 @@ def main(data=None,api_client=None,ui_callback=None):
                         dataset=dataset,
                         session_id=session_data["session_id"],
                         process_type=session_data["process_type"],
-                        api_client=api_client
+                        api_client=api_client,
+                        update_ui=update_ui
                     )
                 except LoginException:
                     print("❌ Session expired. Stopping automation.")
@@ -1563,6 +1731,8 @@ def main(data=None,api_client=None,ui_callback=None):
         raise
 
     finally:
+        # ✅ CLOSE AUTOMATION CONTROL WINDOW FIRST
+        close_control_window()
         if driver:
             try:
                 hide_loader(driver)

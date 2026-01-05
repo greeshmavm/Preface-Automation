@@ -198,7 +198,7 @@ class WebSocketClient:
             
             elif process_type == 'EBRC_CERTIFICATE':
                 self.ui_manager.update_status("▶ Running EBRC Certificate Generation Automation", "info")
-                await loop.run_in_executor(None, run_Fifth_ebrc_automation, data, ui_update_callback)
+                await loop.run_in_executor(None, run_Sixth_ebrc_automation, data, ui_update_callback)
 
             else:
                 raise Exception(f"Unknown process type: {process_type}")

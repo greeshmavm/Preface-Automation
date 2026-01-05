@@ -441,6 +441,15 @@ def get_table_headers(driver,wait,max_retries=3):
                     f"🔄 Table is taking longer than usual.<br>"
                     f"Retrying table header extraction ({attempt}/{max_retries})…"
                 )
+                table = wait.until(
+                EC.presence_of_element_located((By.ID, "availableEbrc"))
+                )
+                driver.execute_script(
+                "arguments[0].scrollIntoView({behavior:'smooth', block:'center'});",
+                table
+                )
+                time.sleep(1)
+
                 # Locate the specific headers in the table
                 thead_row = wait.until(EC.presence_of_element_located((By.XPATH, "//table[@id='availableEbrc']/thead/tr")))
                 th_elements = thead_row.find_elements(By.TAG_NAME, "th")
@@ -831,8 +840,6 @@ def main(data=None,api_client=None,ui_callback=None):
                     data=data,
                     irm_data=irm_data
                 )
-                print("API RESPONSE :")
-                print(api_response)
 
                 if api_response is not None:
                     print("📥 API Response:")
@@ -846,8 +853,11 @@ def main(data=None,api_client=None,ui_callback=None):
                     "success"
                 )
             else:
-                print("⚠️ No IRM records to submit.")
+                print("⚠️ No IRM records found to submit")
+                show_loader_nonblocking(driver,"⚠️ No IRM records found to submit")
                 update_ui("⚠️ No IRM records found to submit", "warning")
+                time.sleep(1)
+                return
 
         else:
             print("❌ DGFT login failed or captcha not completed.")
