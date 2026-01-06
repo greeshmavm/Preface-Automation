@@ -827,44 +827,6 @@ def Download_eBRC(driver, wait, ebrc_certificates, session_data, api_client,main
                 "file_upload": upload_success
             })
 
-            # # =========================================
-            # # 📤 CALL UPLOAD CONFIRMATION API (PER eBRC)
-            # # =========================================
-            # if upload_success:
-            #     confirm_payload = {
-            #         "session_id": session_data["session_id"],
-            #         "process_type": "CERTIFICATE_GENERATION",
-            #         "upload_results": [
-            #             {
-            #                 "brc_number": selected_brc,
-            #                 "file_upload": upload_success
-            #             }
-            #         ]
-            #     }
-            #     print("📤 CONFIRM API URL:", API_EBRC_UPLOAD_CONFIRM)
-            #     print("📤 CONFIRM PAYLOAD:")
-            #     print(json.dumps(confirm_payload, indent=2))
-            #     try:
-            #         response = api_client.post(
-            #             API_EBRC_UPLOAD_CONFIRM,
-            #             json=confirm_payload,
-            #             timeout=10
-            #         )
-            
-                   
-            #         print("📥 Confirm API Status:", response.status_code)
-            #         print(f"Upload pdf response",response)
-            #         print("📥 CONFIRM RESPONSE:", response.json())
-            #         if response.status_code in (200, 201):
-            #             print(f"✅ Confirmed upload for BRC: {selected_brc}")
-            #         else:
-            #             print(f"❌ Confirmation failed for BRC: {selected_brc}")
-
-            #     except Exception as e:
-            #         print(f"❌ Upload confirmation failed for BRC {selected_brc}: {e}")
-            # else:
-            #     print(f"⚠ Skipping confirmation for {selected_brc} due to upload failure")   
-
 
             # --- Cleanup: Close the PDF tab and switch back ---
             driver.close()
@@ -879,16 +841,11 @@ def Download_eBRC(driver, wait, ebrc_certificates, session_data, api_client,main
     # =========================================
     # 📤 CALL UPLOAD CONFIRMATION API (PER eBRC)
     # =========================================
-    if upload_success:
+    if upload_results:
         confirm_payload = {
             "session_id": session_data["session_id"],
             "process_type": session_data["process_type"],
-            "upload_results": [
-                {
-                    "brc_number": selected_brc,
-                    "file_upload": upload_success
-                }
-            ]
+            "upload_results":upload_results
         }
         print("📤 CONFIRM API URL:", API_EBRC_UPLOAD_CONFIRM)
         print("📤 CONFIRM PAYLOAD:")

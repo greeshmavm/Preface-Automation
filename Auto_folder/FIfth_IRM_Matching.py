@@ -33,7 +33,7 @@ modal_open = False
 # modal_submitted = False
 tk_root = None
 pause_flag = False
-
+shutdown_flag =False
 
 
 def wait_if_paused():
@@ -44,18 +44,20 @@ def wait_if_paused():
             break
         time.sleep(0.1)
 
-def trace_calls(frame, event, arg):
-    wait_if_paused()
-    return trace_calls
+# def trace_calls(frame, event, arg):
+#     wait_if_paused()
+#     return trace_calls
 
-def start_global_trace():
-    sys.settrace(trace_calls)
+# def start_global_trace():
+#     sys.settrace(trace_calls)
 def close_control_window():
     global tk_root
     try:
         if tk_root and tk_root.winfo_exists():
-            tk_root.after(0, tk_root.destroy)
-            print("🧹 Automation Control window closed")
+            if tk_root.tk.call("info", "commands"):
+                tk_root.after(0, tk_root.destroy)
+                # tk_root.quit()   # ✅ SAFE
+                print("🧹 Automation Control window closed")
     except Exception as e:
         print(f"⚠️ Failed to close control window: {e}")
 def browser_watchdog(driver):
@@ -63,22 +65,28 @@ def browser_watchdog(driver):
     Monitors browser state.
     If browser is manually closed, shuts down control window & exits safely.
     """
-    global pause_flag
+    global pause_flag,shutdown_flag
     while True:
         time.sleep(1)
+        if shutdown_flag:
+            break
         try:
             # This fails immediately if browser is closed
             _ = driver.current_url
         except Exception:
             print("🛑 Browser closed manually — shutting down automation UI")
+            shutdown_flag=True
             pause_flag = False
             close_control_window()
             break
 
 
 
+
 def control_window():
     global pause_flag,tk_root
+    if tk_root and tk_root.winfo_exists():
+        return
     root = tk.Tk()
     tk_root = root
     root.title("Automation Control")
@@ -175,6 +183,9 @@ API_UPDATE_BRC = "api/v1/ebrc/irm/sb/match/update-brc"
 
 
 def fetch_credentials(session_data,api_client):
+    if shutdown_flag:
+        print("⚠ Automation stopped — skipping API call")
+        return None
     payload = {"session_id": session_data["session_id"], "process_type": session_data["process_type"]}
     try:
         response = api_client.post(
@@ -207,6 +218,9 @@ def fetch_sb_irm_list(api_client, session_id):
     """
     Fetch SB + IRM data for processing
     """
+    if shutdown_flag:
+        print("⚠ Automation stopped — skipping API call")
+        return None
     payload = {
         "session_id": session_id,
         "process_type": "IRM_SB_MATCH"
@@ -222,7 +236,6 @@ def fetch_sb_irm_list(api_client, session_id):
             timeout=15
         )
         
-        # ✅ 2. Log raw response safely
         print("📥 MATCH LIST API STATUS:", resp.status_code)
         # print("📥 MATCH LIST RAW RESPONSE:", resp.text)
         print(f"response irm list:",resp)
@@ -273,6 +286,9 @@ def submit_ebrc_number(
     """
     Final submission after DGFT success
     """
+    if shutdown_flag:
+        print("⚠ Automation stopped — skipping API call")
+        return None
     payload = {
         "session_id": session_id,
         "process_type":process_type,
@@ -308,7 +324,7 @@ def dgft_login(driver, wait, creds):
             driver.execute_script("arguments[0].click();", login_link)
 
             # give the page a short moment to render (avoid full refresh)
-            time.sleep(2)
+            interruptible_sleep(2)
 
             # quick check: is username visible now?
             try:
@@ -325,7 +341,7 @@ def dgft_login(driver, wait, creds):
 
                 if attempt < MAX_LOGIN_RETRY:
                     # brief pause before retrying
-                    time.sleep(1)
+                    interruptible_sleep(1)
                     continue
                 # else fall through to final failure handling below
 
@@ -335,7 +351,7 @@ def dgft_login(driver, wait, creds):
             print(f"❌ Failed to click login link on attempt {attempt}: {click_err}")
 
             if attempt < MAX_LOGIN_RETRY:
-                time.sleep(1)
+                interruptible_sleep(1)
                 continue
             # else fall through to final failure handling below
 
@@ -346,7 +362,7 @@ def dgft_login(driver, wait, creds):
             driver,
             "⚠️ Login page is not responding due to heavy load. Please try again later."
         )
-        time.sleep(2)
+        interruptible_sleep(2)
         hide_loader(driver)
 
         raise ElementNotFoundException(
@@ -398,11 +414,12 @@ def dgft_login(driver, wait, creds):
                 if captcha_found:
                     break
             
-            time.sleep(0.5)
+            interruptible_sleep(0.5)
             
         except Exception as e:
             print(f"⚠️ Check error: {e}")
-            time.sleep(0.5)
+            interruptible_sleep(0.5)
+
     
     hide_loader(driver)
     
@@ -412,7 +429,8 @@ def dgft_login(driver, wait, creds):
             driver,
             "⚠️ Captcha failed to load. The page may be experiencing issues."
         )
-        time.sleep(3)
+        interruptible_sleep(3)
+
         hide_loader(driver)
         
         raise ElementNotFoundException(
@@ -466,7 +484,8 @@ def dgft_login(driver, wait, creds):
     while True:
         try:
             alert = driver.switch_to.alert
-            time.sleep(0.5)
+            interruptible_sleep(0.5)
+
         except:
             break
 
@@ -505,10 +524,12 @@ def dgft_login(driver, wait, creds):
             logged_in = True
             break
         except NoSuchElementException:
-            time.sleep(1)
+            interruptible_sleep(0.5)
+
         except Exception as e:  
             login_check_errors.append(str(e)) 
-            time.sleep(1)
+            interruptible_sleep(0.5)
+
 
     if not logged_in:
         print("❌ Login not detected after 120 seconds. Exiting.")
@@ -1137,7 +1158,7 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
 
     while not modal_submitted:
         wait_if_paused()
-        time.sleep(0.2)
+        interruptible_sleep(0.5)
 
     hide_loader(driver)
     show_loader_nonblocking(driver, "✅ eBRC Number received, continuing...")
@@ -1159,6 +1180,13 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
         print(f"❌ Failed to submit eBRC number to API: {e}")
     return True
 
+def wait_for_page_unlock(driver, timeout=20):
+    WebDriverWait(driver, timeout).until(
+        lambda d: (
+            len(d.find_elements(By.CSS_SELECTOR, "div.modal-backdrop")) == 0
+            and d.execute_script("return document.body.style.overflow") != "hidden"
+        )
+    )
 
 def delete_all_drafts_if_present(driver, wait):
     """
@@ -1244,9 +1272,27 @@ def delete_all_drafts_if_present(driver, wait):
                     )
                 )
                 driver.execute_script("arguments[0].click();", success_close)
-                wait.until(EC.invisibility_of_element(success_close))
+                # wait.until(EC.invisibility_of_element(success_close))
+                # WebDriverWait(driver, 30).until(
+                #      EC.invisibility_of_element_located(
+                #         (By.CSS_SELECTOR, ".modal-backdrop")
+                #     )
+                # )
+                WebDriverWait(driver, 15).until(
+                    lambda d: (
+                        not d.find_elements(By.CSS_SELECTOR, "div.bootbox.modal.show")
+                        and not d.find_elements(By.CSS_SELECTOR, "div.modal-backdrop")
+                        and not d.find_elements(By.XPATH, "//input[contains(@class,'appDraft')]")
+                    )
+                )
             except TimeoutException:
                 pass
+            # WebDriverWait(driver, 30).until(
+            #     lambda d: (
+            #         len(d.find_elements(By.CSS_SELECTOR, "div.bootbox.modal.show")) == 0
+            #         and len(d.find_elements(By.CSS_SELECTOR, "div.modal-backdrop")) == 0
+            #     ))
+            
 
             interruptible_sleep(0.5)
 
@@ -1260,106 +1306,234 @@ def delete_all_drafts_if_present(driver, wait):
             continue
 
 
+# def navigate_to_generate_ebrc(driver, wait):
+#     MAX_RETRY = 3
 
+    # for attempt in range(1, MAX_RETRY + 1):
+    #     try:
+
+    #         if attempt == 1:
+    #             show_loader_nonblocking(
+    #                 driver,
+    #                 "🔄 Opening Generate e-BRC ..."
+    #             )
+    #         else:
+    #             show_loader_nonblocking(
+    #                 driver,
+    #                 f"🔄 Retrying navigation ({attempt}/{MAX_RETRY})<br>"
+    #                 "DGFT page seems slow…"
+    #             )
+
+    #         wait_if_paused()
+
+    #         services_menu = wait.until(
+    #             EC.element_to_be_clickable(
+    #                 (By.XPATH, "//a[normalize-space()='Services']")
+    #             )
+    #         )
+    #         driver.execute_script("arguments[0].click();", services_menu)
+    #         interruptible_sleep(1)
+
+    #         # =========================
+    #         # EBRC
+    #         # =========================
+    #         ebrc = wait.until(
+    #             EC.element_to_be_clickable(
+    #                 (By.XPATH, "//a[normalize-space()='eBRC']")
+    #             )
+    #         )
+    #         driver.execute_script("arguments[0].click();", ebrc)
+    #         interruptible_sleep(1)
+
+    #         gen_ebrc = wait.until(
+    #             EC.element_to_be_clickable(
+    #                 (By.XPATH, "//h5[normalize-space()='Generate e-BRC']")
+    #             )
+    #         )
+    #         driver.execute_script("arguments[0].click();", gen_ebrc)
+    #         interruptible_sleep(2)
+
+    #         # =========================
+    #         # DELETE EXISTING DRAFTS
+    #         # =========================
+    #         show_loader_nonblocking(
+    #             driver,
+    #             "🗑 Checking & deleting existing draft applications..."
+    #         )
+    #         deleted= delete_all_drafts_if_present(driver, wait)
+    #         if deleted:
+    #               print("🗑 Draft cleanup completed")
+    #         else:
+    #             print("➡ No drafts found. Continuing directly")
+
+    #         hide_loader(driver)
+
+    #         start_new = wait.until(
+    #             EC.element_to_be_clickable((By.ID, "btnNewApp"))
+    #         )
+    #         driver.execute_script("arguments[0].click();", start_new)
+
+    #         hide_loader(driver)
+    #         show_loader_nonblocking(
+    #             driver,
+    #             "✅ New Generate e-BRC application started"
+    #         )
+    #         interruptible_sleep(1)
+    #         hide_loader(driver)
+
+    #         print("🔄 New Generate e-BRC application started")
+    #         return True
+
+    #     except Exception as e:
+    #         print(f"⚠ Navigation failed (Attempt {attempt}):", e)
+    #         interruptible_sleep(1)
+
+    # # =========================
+    # # FINAL FAILURE (FATAL)
+    # # =========================
+    # hide_loader(driver)
+    # show_loader_nonblocking(
+    #     driver,
+    #     "❌ Unable to open Generate e-BRC module<br>"
+    #     "Please check network or page state."
+    # )
+    # interruptible_sleep(2)
+    # hide_loader(driver)
+    # raise ElementNotFoundException(
+    #     section="Navigate to services",
+    #     user_message="Network seems slow.<br> Please try again later.",
+    #     technical_details=f"Failed to navigate to services menu after {MAX_RETRY} retries. "
+                          
+    # )
 def navigate_to_generate_ebrc(driver, wait):
-    MAX_RETRY = 3
+    MAX_NAV_RETRY = 3
+    MAX_DRAFT_CLEAN_RETRY = 5
 
-    for attempt in range(1, MAX_RETRY + 1):
+    def go_to_generate_ebrc():
+        """
+        Always navigate fresh via Services -> eBRC -> Generate e-BRC
+        """
+        show_loader_nonblocking(
+            driver,
+            "🔄 Navigating to Generate e-BRC module..."
+        )
+
+        wait_if_paused()
+
+        services_menu = wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='Services']"))
+        )
+        driver.execute_script("arguments[0].click();", services_menu)
+        interruptible_sleep(1)
+
+        ebrc_menu = wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='eBRC']"))
+        )
+        driver.execute_script("arguments[0].click();", ebrc_menu)
+        interruptible_sleep(1)
+
+        gen_ebrc = wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='Generate e-BRC']"))
+        )
+        driver.execute_script("arguments[0].click();", gen_ebrc)
+
+        interruptible_sleep(2)
+        hide_loader(driver)
+
+    # =========================
+    # 1️⃣ INITIAL NAVIGATION
+    # =========================
+    for attempt in range(1, MAX_NAV_RETRY + 1):
         try:
-
-            if attempt == 1:
-                show_loader_nonblocking(
-                    driver,
-                    "🔄 Opening Generate e-BRC ..."
-                )
-            else:
-                show_loader_nonblocking(
-                    driver,
-                    f"🔄 Retrying navigation ({attempt}/{MAX_RETRY})<br>"
-                    "DGFT page seems slow…"
-                )
-
-            wait_if_paused()
-
-            services_menu = wait.until(
-                EC.element_to_be_clickable(
-                    (By.XPATH, "//a[normalize-space()='Services']")
-                )
+            go_to_generate_ebrc()
+            break
+        except Exception as e:
+            print(f"⚠ Navigation failed ({attempt}/{MAX_NAV_RETRY}):", e)
+            show_loader_nonblocking(
+                driver,
+                f"⚠ DGFT page slow<br>Retrying navigation ({attempt}/{MAX_NAV_RETRY})"
             )
-            driver.execute_script("arguments[0].click();", services_menu)
+            interruptible_sleep(2)
+    else:
+        raise ElementNotFoundException(
+            section="Navigate Generate e-BRC",
+            user_message="Unable to open Generate e-BRC page",
+            technical_details="Navigation failed after retries"
+        )
+
+    # =========================
+    # 2️⃣ DRAFT CLEAN LOOP
+    # =========================
+    for clean_attempt in range(1, MAX_DRAFT_CLEAN_RETRY + 1):
+        wait_if_paused()
+
+        show_loader_nonblocking(
+            driver,
+            f"🗑 Checking existing drafts ({clean_attempt}/{MAX_DRAFT_CLEAN_RETRY})"
+        )
+
+        drafts_deleted = delete_all_drafts_if_present(driver, wait)
+
+        if drafts_deleted:
+            # 🔄 Refresh & re-navigate
+            show_loader_nonblocking(
+                driver,
+                "🔄 Drafts deleted<br>Refreshing page to reset DGFT state..."
+            )
             interruptible_sleep(1)
 
-            # =========================
-            # EBRC
-            # =========================
-            ebrc = wait.until(
-                EC.element_to_be_clickable(
-                    (By.XPATH, "//a[normalize-space()='eBRC']")
-                )
-            )
-            driver.execute_script("arguments[0].click();", ebrc)
-            interruptible_sleep(1)
-
-            gen_ebrc = wait.until(
-                EC.element_to_be_clickable(
-                    (By.XPATH, "//h5[normalize-space()='Generate e-BRC']")
-                )
-            )
-            driver.execute_script("arguments[0].click();", gen_ebrc)
+            driver.refresh()
+            wait_for_page_unlock(driver)
             interruptible_sleep(2)
 
-            # =========================
-            # DELETE EXISTING DRAFTS
-            # =========================
             show_loader_nonblocking(
                 driver,
-                "🗑 Checking & deleting existing draft applications..."
-            )
-            deleted= delete_all_drafts_if_present(driver, wait)
-            if deleted:
-                  print("🗑 Draft cleanup completed")
-            else:
-                print("➡ No drafts found. Continuing directly")
-
-            hide_loader(driver)
-
-            start_new = wait.until(
-                EC.element_to_be_clickable((By.ID, "btnNewApp"))
-            )
-            driver.execute_script("arguments[0].click();", start_new)
-
-            hide_loader(driver)
-            show_loader_nonblocking(
-                driver,
-                "✅ New Generate e-BRC application started"
+                "🔁 Re-opening Generate e-BRC after refresh..."
             )
             interruptible_sleep(1)
-            hide_loader(driver)
 
-            print("🔄 New Generate e-BRC application started")
-            return True
+            go_to_generate_ebrc()
+            continue
 
-        except Exception as e:
-            print(f"⚠ Navigation failed (Attempt {attempt}):", e)
-            interruptible_sleep(1)
+        # ✅ NO DRAFT FOUND — SAFE TO START
+        show_loader_nonblocking(
+            driver,
+            "✅ No draft found<br>Starting new Generate e-BRC application"
+        )
+        interruptible_sleep(1)
+        break
+    else:
+        raise ElementNotFoundException(
+            section="Draft cleanup",
+            user_message="Unable to clear existing drafts",
+            technical_details="Drafts kept reappearing after multiple refresh cycles"
+        )
 
     # =========================
-    # FINAL FAILURE (FATAL)
+    # 3️⃣ START NEW APPLICATION
     # =========================
-    hide_loader(driver)
-    show_loader_nonblocking(
-        driver,
-        "❌ Unable to open Generate e-BRC module<br>"
-        "Please check network or page state."
-    )
-    interruptible_sleep(2)
-    hide_loader(driver)
-    raise ElementNotFoundException(
-        section="Navigate to services",
-        user_message="Network seems slow.<br> Please try again later.",
-        technical_details=f"Failed to navigate to services menu after {MAX_RETRY} retries. "
-                          
-    )
+    try:
+        start_new = wait.until(
+            EC.element_to_be_clickable((By.ID, "btnNewApp"))
+        )
+        driver.execute_script("arguments[0].click();", start_new)
+
+        show_loader_nonblocking(
+            driver,
+            "🚀 New Generate e-BRC application started"
+        )
+        interruptible_sleep(1)
+        hide_loader(driver)
+
+        print("🚀 Generate e-BRC application started successfully")
+
+    except Exception as e:
+        hide_loader(driver)
+        raise ElementNotFoundException(
+            section="Start New Application",
+            user_message="Failed to start new Generate e-BRC application",
+            technical_details=str(e)
+        )
 
 
 
@@ -1605,11 +1779,11 @@ def main(data=None,api_client=None,ui_callback=None):
                 options=chrome_opts
             )
             # 🔍 Start browser watchdog thread
-            threading.Thread(
-                target=browser_watchdog,
-                args=(driver,),
-                daemon=True
-            ).start()
+            # threading.Thread(
+            #     target=browser_watchdog,
+            #     args=(driver,),
+            #     daemon=True
+            # ).start()
 
             update_ui("✅ Chrome has opened successfully!", "success")
         except Exception as e:
@@ -1636,7 +1810,8 @@ def main(data=None,api_client=None,ui_callback=None):
                     loader_shown = True
                 # Simple wait for page load
                 print("⏳ Waiting for page to load (10 seconds)...")
-                time.sleep(2)
+                interruptible_sleep(2)
+                # time.sleep(2)
                 print("✅ Page loaded successfully")
                 page_loaded = True
                 if loader_shown:
@@ -1653,7 +1828,8 @@ def main(data=None,api_client=None,ui_callback=None):
                 print(f"⚠️ Navigation error on attempt {attempt + 1}: {nav_error}")
                 if attempt < MAX_NAV_RETRIES - 1:
                     print(f"🔄 Retrying in 2 seconds...")
-                    time.sleep(2)
+                    # time.sleep(2)
+                    interruptible_sleep(2)
                 else:
                     if loader_shown:
                         show_loader_nonblocking(driver, "❌ Network seems slow. Please try again later.")
@@ -1678,6 +1854,11 @@ def main(data=None,api_client=None,ui_callback=None):
                 daemon=True
             ).start()
             update_ui("✅ Successfully logged into DGFT!", "success") 
+            threading.Thread(
+                target=browser_watchdog,
+                args=(driver,),
+                daemon=True
+            ).start()
             # =========================
             # FETCH SB + IRM DATA FROM API
             # =========================
@@ -1691,7 +1872,7 @@ def main(data=None,api_client=None,ui_callback=None):
                 raise ElementNotFoundException(
                         section="IRM data received from API",
                         user_message="Server error. Please try agian later",
-                        technical_details=f"No data received from API for processing sign ebrc,{e}"
+                        technical_details=f"No data received from API for processing sign ebrc"
                 )
 
             print(f"📦 Total SBs received from API: {len(sb_irm_list)}")
@@ -1702,6 +1883,8 @@ def main(data=None,api_client=None,ui_callback=None):
                 print(f"\n🚀 Processing SB {idx}/{len(sb_irm_list)} → {dataset['sb_no']}")
                 try:
                     navigate_to_generate_ebrc(driver, wait)
+                    # 🔐 CRITICAL: wait until DGFT fully unlocks the page
+                    wait_for_page_unlock(driver)
 
                     Gen_ebrc(
                         driver=driver,
