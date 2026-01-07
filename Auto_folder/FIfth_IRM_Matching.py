@@ -30,7 +30,8 @@ import tkinter as tk
 # paste modal
 submitted_value = None
 modal_open = False
-# modal_submitted = False
+# when ebrc paste modal cancelled
+modal_cancelled = False
 tk_root = None
 pause_flag = False
 shutdown_flag =False
@@ -136,12 +137,14 @@ def show_input_modal(title="PASTE eBRC NUmber", label_text="Paste eBRC No here")
             error_label.config(text="❌ eBRC Number Required", fg="red")
             return
         submitted_value = value
+        modal_cancelled= False
         modal_submitted = True
         modal_open = False
         modal.destroy()
 
     def on_close():
         global modal_open, modal_submitted
+        modal_cancelled=True   # ✅ USER CANCELLED
         modal_submitted = True
         modal_open = False
         modal.destroy()
@@ -618,6 +621,7 @@ def handle_irm(driver, wait, IRM_NO, IRM_amt_for_EBrc, fallback_time=30):
         )
         interruptible_sleep(2)
         hide_loader(driver)
+
         # raise Exception("DGFT autofill failed after retries for IRM")
         return False
 
@@ -944,7 +948,7 @@ def Invoice_Details(driver, wait, ad_code, sb_no, sb_date, port_code):
     return True
 
 
-def post_search_fallback(driver, wait, dataset,session_id,process_type,api_client, show_manual_gui=None):
+def post_search_fallback(driver, wait, dataset,session_id,process_type,api_client, show_manual_gui=None,update_ui=None):
 
     MAX_RETRY = 3
 
@@ -1017,6 +1021,8 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
                 value_field.send_keys(dataset["fob_value"])
 
             sb_handled = True
+            show_loader_nonblocking(driver, "✅ Invoice details filled successfully")
+            update_ui("✅Invoice details filled successfully")
             break
 
         except Exception as e:
@@ -1036,30 +1042,53 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
     # =========================
     # 2️⃣ INVOICE & FREIGHT
     # =========================
-    try:
-        show_loader_nonblocking(driver, "🧾 Filling invoice details...")
+    MAX_RETRY=3
+    
+    show_loader_nonblocking(
+        driver,
+        "🧾 Preparing to fill Invoice & Freight details..."
+    )
+    for attempt in range(1, MAX_RETRY + 1):
 
-        wait_if_paused()
-        invoice_field = wait.until(EC.element_to_be_clickable((By.ID, "invoiceNumber")))
-        invoice_field.clear()
-        invoice_field.send_keys(dataset["invoice_number"])
+        try:
+            show_loader_nonblocking(driver, "🧾 Filling invoice details...")
 
-        wait_if_paused()
-        freight_field = wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//input[@id='freight']"))
-        )
-        freight_field.clear()
-        freight_field.send_keys(dataset["freight_value"])
+            wait_if_paused()
+            invoice_field = wait.until(EC.element_to_be_clickable((By.ID, "invoiceNumber")))
+            invoice_field.clear()
+            invoice_field.send_keys(dataset["invoice_number"])
 
-    except Exception as e:
-        hide_loader(driver)
-        show_loader_nonblocking(
+            wait_if_paused()
+            freight_field = wait.until(
+                EC.element_to_be_clickable((By.XPATH, "//input[@id='freight']"))
+            )
+            freight_field.clear()
+            freight_field.send_keys(dataset["freight_value"])
+            show_loader_nonblocking(
             driver,
-            "❌ Failed to fill Invoice/Freight<br>Skipping this SB"
-        )
-        interruptible_sleep(2)
-        hide_loader(driver)
-        return False
+            "✅ Invoice & Freight details filled successfully"
+            )
+            interruptible_sleep(1)
+            hide_loader(driver)
+            break
+
+        except Exception as e:
+            hide_loader(driver)
+            
+            if attempt < MAX_RETRY:
+                show_loader_nonblocking(
+                    driver,
+                    f"⚠️ Failed to fill Invoice/Freight<br>...Retrying({attempt}/{MAX_RETRY})"
+                )
+                interruptible_sleep(2)
+                hide_loader(driver)
+            else:
+                show_loader_nonblocking( "❌ Failed to fill Invoice/Freight after multiple attempts<br>"
+                "Skipping this SB")
+                interruptible_sleep(1)
+                hide_loader(driver)
+                update_ui("Failed to fill Invoice/ Freight Value<br>The page is taking longer than usual to load.<br>please try again later")
+                return False
 
     # =========================
     # 3️⃣ SAVE & NEXT
@@ -1067,9 +1096,11 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
     hide_loader(driver)
     show_loader_nonblocking(
         driver,
-        "⏸ Please verify all entered details on screen<br>"
-        "Click <b>PAUSE</b> now if you need time to review"
+        "⏸ Please verify all the entered details on screen<br>"
+        "Click <b>PAUSE</b> if you need time to review"
     )
+    interruptible_sleep(2)
+    hide_loader(driver)
 
     # Give user time to react (press Pause)
     interruptible_sleep(3)
@@ -1077,9 +1108,12 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
     # If user paused, automation will wait here safely
     wait_if_paused()
 
-    hide_loader(driver)
+   
     
     saved = False
+    MAX_RETRY=3
+    show_loader_nonblocking(
+        driver,"💾 Preparing to save details..." )
 
     for attempt in range(1, MAX_RETRY + 1):
         wait_if_paused()
@@ -1095,21 +1129,38 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
             driver.execute_script("arguments[0].click();", save_btn)
 
             saved = True
+            show_loader_nonblocking(
+                driver,
+                "✅ Successfully moved to Declaration page"
+            )
+            interruptible_sleep(0.1)
+            hide_loader(driver)
+            update_ui("✅ Successfully moved to Declaration page")
             break
 
         except Exception as e:
             print(f"⚠ Save failed (Attempt {attempt}):", e)
-            interruptible_sleep(1)
+            if attempt < MAX_RETRY:
+                show_loader_nonblocking(
+                    driver,
+                    f"⚠ Save failed<br>Retrying... ({attempt}/{MAX_RETRY})"
+                )
+                interruptible_sleep(1)
+                hide_loader(driver)
 
     if not saved:
         hide_loader(driver)
         show_loader_nonblocking(
             driver,
-            "❌ Failed to move to Declaration page<br>Skipping this SB"
+            "❌ Failed to move to Declaration page"
         )
         interruptible_sleep(2)
         hide_loader(driver)
-        return False
+        raise ElementNotFoundException(
+                            section="Navigation - Button Click from Ivoice filling page",
+                            user_message="Unable to proceed to Declaration page<br>The page is taking longer than usual to respond. Please try again later",
+                            technical_details="ElementClickInterceptedException on button element"
+        )
 
     # =========================
     # 4️⃣ DECLARATION CHECKBOX
@@ -1155,15 +1206,28 @@ def post_search_fallback(driver, wait, dataset,session_id,process_type,api_clien
 
     global modal_submitted
     modal_submitted = False
+    modal_cancelled = False   # ✅ RESET BEFORE MODAL
+
 
     while not modal_submitted:
         wait_if_paused()
         interruptible_sleep(0.5)
+    if modal_cancelled or not submitted_value:
+        hide_loader(driver)
+        show_loader_nonblocking(
+            driver,
+            "❌ eBRC paste modal cancelled by user."
+        )
+        interruptible_sleep(2)
+        hide_loader(driver)
+        update_ui("❌ eBRC paste cancelled by user")
+        return None
 
     hide_loader(driver)
     show_loader_nonblocking(driver, "✅ eBRC Number received, continuing...")
     interruptible_sleep(1)
     hide_loader(driver)
+    update_ui("✅ eBRC Number received, continuing...")
 
     print("📌 Submitted eBRC Number:", submitted_value)
     try:
@@ -1193,7 +1257,7 @@ def delete_all_drafts_if_present(driver, wait):
     Deletes all existing draft applications if present.
     Returns True if any draft was deleted, False otherwise.
     """
-
+    MAX_DELETE_RETRY=3
     wait_if_paused()
 
     # ✅ REAL draft check (radio buttons only)
@@ -1214,7 +1278,8 @@ def delete_all_drafts_if_present(driver, wait):
         "Preparing to delete drafts before starting new application..."
     )
 
-    while True:
+    for retry_count in range(1, MAX_DELETE_RETRY + 1):
+
         wait_if_paused()
 
         radios = driver.find_elements(
@@ -1304,6 +1369,21 @@ def delete_all_drafts_if_present(driver, wait):
             )
             interruptible_sleep(1)
             continue
+    hide_loader(driver)
+    show_loader_nonblocking(
+        driver,
+        "❌ Failed to delete drafts after multiple retries.<br>"
+        "PLease try agian"
+    )
+    interruptible_sleep(2)
+    hide_loader(driver)
+    return False
+    # raise ElementNotFoundException(
+    #     section="Navigation - Button Click",
+    #     user_message="Button is blocked by another element. Please try again.",
+    #     technical_details="ElementClickInterceptedException on button element"
+    # )
+
 
 
 # def navigate_to_generate_ebrc(driver, wait):
@@ -1407,59 +1487,102 @@ def delete_all_drafts_if_present(driver, wait):
     # )
 def navigate_to_generate_ebrc(driver, wait):
     MAX_NAV_RETRY = 3
-    MAX_DRAFT_CLEAN_RETRY = 5
+    MAX_DRAFT_CLEAN_RETRY = 3
+    MAX_RETRY = 3
+
 
     def go_to_generate_ebrc():
         """
         Always navigate fresh via Services -> eBRC -> Generate e-BRC
         """
-        show_loader_nonblocking(
-            driver,
-            "🔄 Navigating to Generate e-BRC module..."
-        )
+        for attempt in range(1, MAX_RETRY + 1):
+            try:
 
-        wait_if_paused()
+                show_loader_nonblocking(
+                    driver,
+                    "🔄 Navigating to Generate e-BRC module..."
+                )
 
-        services_menu = wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='Services']"))
-        )
-        driver.execute_script("arguments[0].click();", services_menu)
-        interruptible_sleep(1)
+                wait_if_paused()
 
-        ebrc_menu = wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='eBRC']"))
-        )
-        driver.execute_script("arguments[0].click();", ebrc_menu)
-        interruptible_sleep(1)
+                services_menu = wait.until(
+                    EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='Services']"))
+                )
+                driver.execute_script("arguments[0].click();", services_menu)
+                interruptible_sleep(1)
 
-        gen_ebrc = wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='Generate e-BRC']"))
-        )
-        driver.execute_script("arguments[0].click();", gen_ebrc)
+                ebrc_menu = wait.until(
+                    EC.element_to_be_clickable((By.XPATH, "//a[normalize-space()='eBRC']"))
+                )
+                driver.execute_script("arguments[0].click();", ebrc_menu)
+                interruptible_sleep(1)
 
-        interruptible_sleep(2)
-        hide_loader(driver)
+                gen_ebrc = wait.until(
+                    EC.element_to_be_clickable((By.XPATH, "//h5[normalize-space()='Generate e-BRC']"))
+                )
+                driver.execute_script("arguments[0].click();", gen_ebrc)
+
+                interruptible_sleep(2)
+                hide_loader(driver)
+                return
+            except Exception as e:
+                print(f"⚠ Menu navigation failed ({attempt}/{MAX_RETRY}):", e)
+
+                if attempt == MAX_RETRY:
+                    hide_loader(driver)
+                    # raise
+                    raise ElementNotFoundException(
+                    section="open generate ebrc option ",
+                    user_message="The page is taking longer than usual to load.<br> Please try again",
+                    technical_details="Drafts kept reappearing after multiple refresh cycles"
+                    )
+
+                show_loader_nonblocking(
+                    driver,
+                    f"⚠ The page is taking longer than usual to load.<br>Retrying navigation ({attempt}/{MAX_RETRY})"
+                )
+                interruptible_sleep(2)
 
     # =========================
     # 1️⃣ INITIAL NAVIGATION
     # =========================
     for attempt in range(1, MAX_NAV_RETRY + 1):
         try:
+            show_loader_nonblocking(
+                driver,
+                f"🔄 Navigating to Generate e-BRC module... "
+                f"({attempt}/{MAX_NAV_RETRY})"
+            )
             go_to_generate_ebrc()
+            show_loader_nonblocking(
+                driver,
+                "✅ Generate e-BRC module opened successfully"
+            )
+            hide_loader(driver)
             break
         except Exception as e:
             print(f"⚠ Navigation failed ({attempt}/{MAX_NAV_RETRY}):", e)
+            hide_loader(driver)
+            if attempt == MAX_NAV_RETRY:
+                show_loader_nonblocking(
+                    driver,
+                    "❌ Unable to open Generate e-BRC page<br>"
+                    "The page is taking longer than usual to load.<br>"
+                    "Please try again later"
+                )
+                interruptible_sleep(2)
+                hide_loader(driver)
+
+                raise ElementNotFoundException(
+                    section="Navigate Generate e-BRC",
+                    user_message="Unable to open Generate e-BRC page<br>The page is taking longer than usual to load.<br>Please try again later",
+                    technical_details="Navigation failed after retries"
+                )
             show_loader_nonblocking(
                 driver,
-                f"⚠ DGFT page slow<br>Retrying navigation ({attempt}/{MAX_NAV_RETRY})"
+                f"⚠ The page is taking longer than usual to load.<br>Retrying navigation ({attempt}/{MAX_NAV_RETRY})"
             )
-            interruptible_sleep(2)
-    else:
-        raise ElementNotFoundException(
-            section="Navigate Generate e-BRC",
-            user_message="Unable to open Generate e-BRC page",
-            technical_details="Navigation failed after retries"
-        )
+            interruptible_sleep(1)
 
     # =========================
     # 2️⃣ DRAFT CLEAN LOOP
@@ -1512,33 +1635,47 @@ def navigate_to_generate_ebrc(driver, wait):
     # =========================
     # 3️⃣ START NEW APPLICATION
     # =========================
-    try:
-        start_new = wait.until(
-            EC.element_to_be_clickable((By.ID, "btnNewApp"))
-        )
-        driver.execute_script("arguments[0].click();", start_new)
+    for attempt in range(1, MAX_RETRY + 1):
 
-        show_loader_nonblocking(
-            driver,
-            "🚀 New Generate e-BRC application started"
-        )
-        interruptible_sleep(1)
-        hide_loader(driver)
+        try:
+            show_loader_nonblocking(
+                driver,
+                f"🚀 Starting new Generate e-BRC application "
+                f"({attempt}/{MAX_RETRY})"
+            )
+            start_new = wait.until(
+                EC.element_to_be_clickable((By.ID, "btnNewApp"))
+            )
+            driver.execute_script("arguments[0].click();", start_new)
 
-        print("🚀 Generate e-BRC application started successfully")
-
-    except Exception as e:
-        hide_loader(driver)
-        raise ElementNotFoundException(
-            section="Start New Application",
-            user_message="Failed to start new Generate e-BRC application",
-            technical_details=str(e)
-        )
+            show_loader_nonblocking(
+                driver,
+                "🚀 New Generate e-BRC application started"
+            )
+            interruptible_sleep(1)
+            hide_loader(driver)
+            print("🚀 Generate e-BRC application started successfully")
+            break
+        except Exception as e:
+            hide_loader(driver)
+            if attempt == MAX_RETRY:
+                show_loader_nonblocking(
+                    driver,
+                    "❌ Failed to start new Generate e-BRC application<br>The page is taking longer than usual to load.<Please try agian>"
+                    
+                )
+                interruptible_sleep(2)
+                hide_loader(driver)
+                raise ElementNotFoundException(
+                    section="Start New Application",
+                    user_message="Failed to start new Generate e-BRC application",
+                    technical_details=str(e)
+                )
 
 
 
 def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client,update_ui):
-    MAX_SB_RETRY = 2   # retry whole SB once if DGFT hiccups
+    MAX_SB_RETRY = 3   # retry whole SB once if DGFT hiccups
 
     for sb_attempt in range(1, MAX_SB_RETRY + 1):
         try:
@@ -1570,14 +1707,16 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client,update_ui)
                     irm["amount"]
                 )
 
-                if not ok:
+                # if not ok :
+                if ok is False:
                     hide_loader(driver)
                     show_loader_nonblocking(
                         driver,
-                        f"❌ IRM failed<br>Skipping SB {dataset['sb_no']}"
+                        f"❌ IRM adding failed<br>Skipping SB {dataset['sb_no']}"
                     )
                     interruptible_sleep(2)
                     hide_loader(driver)
+                    update_ui(f"❌ IRM adding failed<br>Skipping SB {dataset['sb_no']}")
                     return False   # ❌ SB FAILED
 
                 interruptible_sleep(1)
@@ -1599,7 +1738,8 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client,update_ui)
                 hide_loader(driver)
                 return False
 
-            show_loader_nonblocking(driver, "✔ All IRMs confirmed")
+            show_loader_nonblocking(driver, "✔ All IRMs Attached successfully")
+            update_ui("✅All IRMs Attached successfully")
             # =========================
             # USER VERIFICATION PAUSE
             # =========================
@@ -1607,25 +1747,76 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client,update_ui)
             show_loader_nonblocking(
                 driver,
                 "⏸ Please verify all entered details on screen<br>"
-                "Click <b>PAUSE</b> now if you need time to review"
+                "Click <b>PAUSE</b> if you need time to review"
             )
+            interruptible_sleep(2)
+            hide_loader(driver)
 
             # Give user time to react (press Pause)
-            interruptible_sleep(4)
+            interruptible_sleep(3)
 
             # If user paused, automation will wait here safely
             wait_if_paused()
 
-            hide_loader(driver)
+            
 
 
             # =========================
             # 3️⃣ MOVE TO INVOICE
             # =========================
-            next_button = wait.until(
-                EC.element_to_be_clickable((By.ID, "btnNext"))
+            MAX_NEXT_RETRY = 3
+
+            show_loader_nonblocking(
+                driver,
+                "➡️ Preparing to proceed to next step..."
             )
-            driver.execute_script("arguments[0].click();", next_button)
+            for attempt in range(1, MAX_NEXT_RETRY + 1):
+                try:
+                    # ▶️ On attempt
+                    show_loader_nonblocking(
+                        driver,
+                        f"➡️ Proceeding to next step... ({attempt}/{MAX_NEXT_RETRY})"
+                    )
+
+                    next_button = wait.until(
+                        EC.element_to_be_clickable((By.ID, "btnNext"))
+                    )
+                    driver.execute_script("arguments[0].click();", next_button)
+                    show_loader_nonblocking(
+                        driver,
+                        "✅ Successfully moved to the Invoice details page"
+                    )
+                    interruptible_sleep(1)
+                    hide_loader(driver)
+                    update_ui("✅ Successfully moved to the Invoice details page")
+                    break
+                except Exception as e:
+                    hide_loader(driver)
+                    print(f"⚠ Next button click failed ({attempt}/{MAX_NEXT_RETRY}):", e)
+
+                    if attempt == MAX_NEXT_RETRY:
+                        show_loader_nonblocking(
+                            driver,
+                            "❌ Unable to proceed to the next step<br>"
+                            "The page is taking longer than usual to respond"
+                        )    
+                        interruptible_sleep(2)
+                        hide_loader(driver)
+                        raise ElementNotFoundException(
+                            section="Navigation - Button Click from Add IRM page",
+                            user_message="Unable to proceed to Invoice details page<br>The page is taking longer than usual to respond. Please try again later",
+                            technical_details="ElementClickInterceptedException on button element"
+                        )
+                
+
+                        
+                    # 🔁 Retry
+                    show_loader_nonblocking(
+                        driver,
+                        f"⚠ The page is taking longer than usual to respond<br>"
+                        f"Retrying... ({attempt + 1}/{MAX_NEXT_RETRY})"
+                    )
+                    interruptible_sleep(2)
 
             # =========================
             # 4️⃣ INVOICE DETAILS
@@ -1652,7 +1843,7 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client,update_ui)
             # =========================
             # 5️⃣ POST SEARCH + DECLARATION
             # =========================
-            ok = post_search_fallback(driver, wait, dataset,session_id,process_type,api_client)
+            ok = post_search_fallback(driver, wait, dataset,session_id,process_type,api_client,update_ui=update_ui)
 
             if not ok:
                 hide_loader(driver)
@@ -1662,7 +1853,7 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client,update_ui)
                 )
                 interruptible_sleep(2)
                 hide_loader(driver)
-                update_ui(f"❌ Failed to Search shipping bill in Repository.<br>Skipping SB {dataset['sb_no']}")
+                update_ui(f"❌ Failed to Search shipping bill in Repository.Skipping SB {dataset['sb_no']}")
 
                 return False
 
@@ -1672,10 +1863,11 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client,update_ui)
             hide_loader(driver)
             show_loader_nonblocking(
                 driver,
-                f"✅ SB {dataset['sb_no']} completed successfully"
+                f"✅ eBRC genereted successfully <br> for SB {dataset['sb_no']}"
             )
             interruptible_sleep(2)
             hide_loader(driver)
+            update_ui(f"✅ eBRC genereted successfully <br> for  SB {dataset['sb_no']}")
 
             return True   # ✅ SB SUCCESS
 

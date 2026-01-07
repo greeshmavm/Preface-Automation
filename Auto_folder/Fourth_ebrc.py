@@ -287,7 +287,7 @@ def dgft_login(driver, wait, creds):
 
     return logged_in
 
-def open_irm_orm_page(driver, wait):
+def open_irm_orm_page(driver, wait,update_ui=None):
     MAX_NAV_RETRIES = 3
     loader_shown = False
     show_loader_nonblocking(driver,"Loading Dashboard...")
@@ -296,6 +296,8 @@ def open_irm_orm_page(driver, wait):
         try:
             if attempt == 1:
                 show_loader_nonblocking(driver, " Opening IRM / ORM Repository…")
+                update_ui("Opening IRM / ORM Repository…")
+
                 loader_shown = True
             else:
                 show_loader_nonblocking(
@@ -320,6 +322,7 @@ def open_irm_orm_page(driver, wait):
                 )
                 hide_loader(driver)
                 print("✅ IRM/ORM Repository page opened.")
+                update_ui("✅ IRM / ORM Repository opened successfully")
                 return
         except Exception as e:
             print(f"⚠️ Navigation attempt {attempt} failed: {e}")
@@ -345,11 +348,12 @@ def set_dgft_date(driver, element, date_value):
     """, element, date_value)
     time.sleep(0.3)
 
-def process_date_range(driver, wait, start_date, end_date, headers):
+def process_date_range(driver, wait, start_date, end_date, headers,update_ui=None):
     print(f"\n🔄 Processing date range: {start_date} → {end_date}")
-    MAX_RANGE_RETRIES = 2
+    MAX_RANGE_RETRIES = 3
     loader_shown = False
     show_loader_nonblocking(driver,f"Processing date ranges: {start_date} → {end_date}")
+    update_ui(f"Processing date ranges: {start_date} → {end_date}")
     loader_shown=True
     for attempt in range(1, MAX_RANGE_RETRIES + 1):
         try:
@@ -372,11 +376,20 @@ def process_date_range(driver, wait, start_date, end_date, headers):
                 dgft_end   = datetime.strptime(end_date, "%Y-%m-%d").strftime("%d/%m/%Y")
                 set_dgft_date(driver, from_date, dgft_start)
                 set_dgft_date(driver, to_date, dgft_end)
+                show_loader_nonblocking(
+                    driver,
+                    f"✅ Dates set ({dgft_start} → {dgft_end})"
+                )
                 # val = driver.execute_script("return arguments[0].value;")
                 # print("📅 Date field value after set:", val)
 
                 search_btn = wait.until(EC.element_to_be_clickable((By.ID, "ebrcSearch")))
                 driver.execute_script("arguments[0].click();", search_btn)
+                show_loader_nonblocking(
+                    driver,
+                    "🔍 Searching records… please wait"
+                )
+                update_ui("Searching records… please wait.")
 
                 # Wait for the initial search results to load
                 time.sleep(3)
@@ -411,6 +424,13 @@ def process_date_range(driver, wait, start_date, end_date, headers):
                     except Exception as e:
                         # If the next button element isn't found, assume a single page or error
                         print(f"   → Error or Next button element not found: {e}. Assuming single page.")
+                        show_loader_nonblocking(
+                            driver,
+                            "❌  The page failed to load fully. Please try again later."
+                        )
+                        update_ui(
+                            "❌ The page failed to load fully. Please try again later."
+                        )
                         break
 
                 hide_loader(driver)
@@ -425,7 +445,7 @@ def process_date_range(driver, wait, start_date, end_date, headers):
                 print("❌ Date range failed after retries")
                 return []
 
-def get_table_headers(driver,wait,max_retries=3):
+def get_table_headers(driver,wait,max_retries=3, update_ui=None):
     print("Extracting table headers...")
     loader_shown = False
     show_loader_nonblocking( driver,"Loading IRM table.. ")
@@ -480,6 +500,7 @@ def get_table_headers(driver,wait,max_retries=3):
                     driver,
                     "❌ The page is taking longer than usual to load.<br>please try later."
                 )
+                update_ui(" ❌ The page failed to load fully. Please try again later.")
                 if loader_shown:
                     hide_loader(driver)
 
@@ -710,6 +731,26 @@ def main(data=None,api_client=None,ui_callback=None):
                 service=service,
                 options=chrome_opts
             )
+                        # ---------------------------------------------
+            # NETWORK THROTTLING (LATENCY SIMULATION)
+            # ---------------------------------------------
+            # try:
+            #     driver.execute_cdp_cmd("Network.enable", {})
+
+            #     driver.execute_cdp_cmd(
+            #         "Network.emulateNetworkConditions",
+            #         {
+            #             "offline": False,
+            #             "latency": 1500,               # 2000 ms = 2 seconds latency
+            #             "downloadThroughput": 10 * 1024,  # 10 KB/s
+            #             "uploadThroughput": 20 * 1024     # 20 KB/s
+            #         }
+            #     )
+
+            #     print("🌐 Network latency simulation ENABLED")
+
+            # except Exception as e:
+            #     print(f"⚠️ Failed to apply network throttling: {e}")
 
             update_ui("✅ Chrome has opened successfully!", "success")
         except Exception as e:
@@ -772,8 +813,8 @@ def main(data=None,api_client=None,ui_callback=None):
             hide_loader(driver)
             print("✅ Successfully logged into DGFT")
             update_ui("✅ Successfully logged into DGFT!", "success") 
-            open_irm_orm_page(driver, wait)
-            headers=get_table_headers(driver,wait)
+            open_irm_orm_page(driver, wait,update_ui=update_ui)
+            headers=get_table_headers(driver,wait,update_ui=update_ui)
             if not headers:
                 raise ElementNotFoundException(
                     section="IRM Table",
@@ -793,7 +834,7 @@ def main(data=None,api_client=None,ui_callback=None):
                 wait,
                 start_date,
                 end_date,
-                headers
+                headers,update_ui=update_ui
             )
 
             all_extracted_records.extend(records)
