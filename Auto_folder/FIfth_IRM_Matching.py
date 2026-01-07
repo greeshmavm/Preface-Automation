@@ -1830,8 +1830,7 @@ def Gen_ebrc(driver, wait, dataset,session_id,process_type,api_client,update_ui)
                 dataset["port_code"]
             )
 
-            # if not ok:
-            if ok is False:
+            if not ok:
                 hide_loader(driver)
                 show_loader_nonblocking(
                     driver,
