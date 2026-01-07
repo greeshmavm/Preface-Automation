@@ -982,16 +982,7 @@ def main(data=None,api_client=None,ui_callback=None,main_window_handle=None,exis
         print(f"🔧 Chrome profile directory: {user_data_dir}")
         try:
             update_ui("🚀 Chrome is trying to open... Please wait", "warning")
-            # driver = webdriver.Chrome(options=chrome_opts)
-            service = Service(
-                ChromeDriverManager().install()
-            )
-
-            driver = webdriver.Chrome(
-                service=service,
-                options=chrome_opts
-            )
-
+            driver = webdriver.Chrome(options=chrome_opts)
             update_ui("✅ Chrome has opened successfully!", "success")
         except Exception as e:
             print(f"❌ Failed to initialize Chrome browser: {e}")
