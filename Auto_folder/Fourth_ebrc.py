@@ -722,36 +722,7 @@ def main(data=None,api_client=None,ui_callback=None):
         print(f"🔧 Chrome profile directory: {user_data_dir}")
         try:
             update_ui("🚀 Chrome is trying to open... Please wait", "warning")
-            # driver = webdriver.Chrome(options=chrome_opts)
-            service = Service(
-                ChromeDriverManager().install()
-            )
-
-            driver = webdriver.Chrome(
-                service=service,
-                options=chrome_opts
-            )
-                        # ---------------------------------------------
-            # NETWORK THROTTLING (LATENCY SIMULATION)
-            # ---------------------------------------------
-            # try:
-            #     driver.execute_cdp_cmd("Network.enable", {})
-
-            #     driver.execute_cdp_cmd(
-            #         "Network.emulateNetworkConditions",
-            #         {
-            #             "offline": False,
-            #             "latency": 1500,               # 2000 ms = 2 seconds latency
-            #             "downloadThroughput": 10 * 1024,  # 10 KB/s
-            #             "uploadThroughput": 20 * 1024     # 20 KB/s
-            #         }
-            #     )
-
-            #     print("🌐 Network latency simulation ENABLED")
-
-            # except Exception as e:
-            #     print(f"⚠️ Failed to apply network throttling: {e}")
-
+            driver = webdriver.Chrome(options=chrome_opts)
             update_ui("✅ Chrome has opened successfully!", "success")
         except Exception as e:
             print(f"❌ Failed to initialize Chrome browser: {e}")
