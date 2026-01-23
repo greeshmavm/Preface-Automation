@@ -836,7 +836,8 @@ def main(data=None,api_client=None,ui_callback=None):
                     "remittance_ad_code": r.get("Remittance AD Code"),
                     "pan": r.get("Pan"),
                     "transmission_transaction_id": r.get("Transmission Transaction Id"),
-                    "remittance_name": r.get("Remitter Name")
+                    "remittance_name": r.get("Remitter Name"),
+                    "amount_matched_with_ebrc": r.get("Amount Matched With e-BRC(B)"),
                 })
             print(f"🎯 Total IRM/ORM records extracted: {len(all_extracted_records)}")
             update_ui(
